@@ -20,14 +20,14 @@ An arrow means "depends on". Dashed parts do not exist yet.
 
 | Module | Owns | May depend on | Must never depend on |
 | --- | --- | --- | --- |
-| `common` | The wire contract: the catalogue types, the provisioning request, status and resolved-configuration types, and the error envelope | nothing | anything |
+| `common` | The wire contract: the catalogue types, the provisioning request, status and resolved-configuration types, and the error envelope | only Jackson annotations | anything |
 | `server` | The Spring Boot service | `common`, later the clients of the services it calls | `client`, `ft` |
 | `client` (later) | The Feign client for the API | `common` | `server` |
 | `ft` (later) | The functional tests, run against a started server | `client` | `server` |
 
 Why each rule:
 
-- **`common` depends on nothing**, because every caller imports it: whatever it depends on, every caller pulls in.
+- **`common` depends only on Jackson annotations**, because every caller imports it: whatever it depends on, every caller pulls in.
 - **`server` never sees `client` or `ft`.** The service does not call itself and knows nothing about who calls it.
 - **`client` never sees `server`.** A caller needs the HTTP contract, not Spring Boot and Tomcat.
 - **`ft` talks to the service over HTTP** through `client`, like any other caller.
