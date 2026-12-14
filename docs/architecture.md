@@ -20,7 +20,7 @@ An arrow means "depends on". Dashed parts do not exist yet.
 
 | Module | Owns | May depend on | Must never depend on |
 | --- | --- | --- | --- |
-| `common` | The wire contract: the catalogue types, the provisioning request, status and resolved-configuration types, and the error envelope | only Jackson annotations | anything |
+| `common` | The wire contract: the catalogue types, the provisioning request, status and resolved-configuration types, and the error codes | only Jackson annotations | anything |
 | `server` | The Spring Boot service | `common`, later the clients of the services it calls | `client`, `ft` |
 | `client` (later) | The Feign client for the API | `common` | `server` |
 | `ft` (later) | The functional tests, run against a started server | `client` | `server` |
@@ -45,7 +45,7 @@ The types sit in `org.octopusden.octopus.provisioning.common.dto`, in sub-packag
 | `dto.configuration` | The catalogue: `ProvisioningConfiguration` and its parts (`Origin`, `RepositoryEntry`, `TemplateRef`, `BuildChain`, `ExtraStage`) |
 | `dto.resolved` | The answer to "which configuration serves this origin": `ResolvedConfiguration`, with each field marked fixed or open |
 | `dto.provisioning` | Provisioning: the request a caller sends (`ProvisioningRequest`) and the status it gets back (`ProvisioningStatus`, `ProvisioningState`) |
-| `dto.error` | The error envelope: `ApiErrorResponse`, `ApiError` |
+| `dto.error` | `ErrorCode`, the codes clients branch on |
 
 ## Request flow
 
@@ -69,14 +69,14 @@ caller ── GET /rest/api/1/configurations ──► security library: valid t
 
 caller ── /rest/api/1/components/{id}/provisioning ──► security library ──► ProvisioningController
                                                                               └─► ProvisioningService
-                                                                                    (throws NotImplementedException → 501)
+                                                                                    (throws ProvisioningException → 501)
 ```
 
 Every endpoint except the actuator and the Swagger UI needs a valid Keycloak token. The shared security library checks it before the controller runs. Any authenticated user may read the catalogue.
 
 Only `common` types cross the wire, in both directions.
 
-Errors become `{"error": {"code", "message"}}` in one `@RestControllerAdvice`, `ExceptionInfoHandler`.
+Errors are Spring `ProblemDetail` (`application/problem+json`, `type` `about:blank`) with an `errorCode` member, built in one `@RestControllerAdvice`, `ExceptionInfoHandler`.
 
 Provisioning itself (later) adds these parts behind a provisioning API:
 
@@ -96,7 +96,7 @@ The server's packages are grouped by role, so a new piece has one obvious place:
 ```
 org.octopusden.octopus.provisioning.service
 ├── controller/      HTTP only: ProvisioningConfigurationController, ProvisioningController, advice/ExceptionInfoHandler
-├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, NotImplementedException
+├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningException
 │                    (declared but not built yet; ExceptionInfoHandler answers 501)
 └── configuration/   properties and wiring: ComponentProvisioningProperties, WebSecurityConfig
 ```

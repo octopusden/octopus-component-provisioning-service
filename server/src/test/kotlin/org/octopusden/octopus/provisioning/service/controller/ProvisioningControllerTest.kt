@@ -18,6 +18,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
@@ -79,7 +80,9 @@ class ProvisioningControllerTest {
         mockMvc
             .perform(get("/rest/api/1/configurations").param("profile", "regular-external").with(jwt()))
             .andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.error.code").value(501))
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(501))
+            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
     }
 
     @Test
@@ -93,7 +96,9 @@ class ProvisioningControllerTest {
                     .param("url", "ssh://git@example.com/b.git")
                     .with(jwt()),
             ).andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.error.code").value(501))
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(501))
+            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
     }
 
     @Test
@@ -106,7 +111,9 @@ class ProvisioningControllerTest {
         mockMvc
             .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))
             .andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.error.code").value(501))
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(501))
+            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
     }
 
     @Test
@@ -128,6 +135,8 @@ class ProvisioningControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody),
             ).andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.error.code").value(501))
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(501))
+            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
     }
 }

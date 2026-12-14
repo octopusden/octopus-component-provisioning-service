@@ -7,10 +7,10 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
-import org.octopusden.octopus.provisioning.common.dto.error.ApiErrorResponse
 import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedConfiguration
 import org.octopusden.octopus.provisioning.service.service.ProvisioningConfigurationService
 import org.octopusden.octopus.provisioning.service.service.ProvisioningService
+import org.springframework.http.ProblemDetail
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController
 @ApiResponse(
     responseCode = "401",
     description = "No valid token",
-    content = [Content(schema = Schema(implementation = ApiErrorResponse::class))],
+    content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemDetail::class))],
 )
 class ProvisioningConfigurationController(
     private val service: ProvisioningConfigurationService,
@@ -50,12 +50,12 @@ class ProvisioningConfigurationController(
     @ApiResponse(
         responseCode = "404",
         description = "The origin has no configuration",
-        content = [Content(schema = Schema(implementation = ApiErrorResponse::class))],
+        content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemDetail::class))],
     )
     @ApiResponse(
         responseCode = "501",
         description = "Origin lookup is not implemented yet",
-        content = [Content(schema = Schema(implementation = ApiErrorResponse::class))],
+        content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemDetail::class))],
     )
     fun getConfigurations(
         @Parameter(description = "A component profile") @RequestParam(required = false) profile: String?,

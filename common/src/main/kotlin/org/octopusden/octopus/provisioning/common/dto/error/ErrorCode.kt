@@ -1,0 +1,9 @@
+package org.octopusden.octopus.provisioning.common.dto.error
+
+/** The codes clients branch on, carried in the `errorCode` member of a problem response. */
+enum class ErrorCode {
+    INVALID_REQUEST,
+    CONFIGURATION_NOT_FOUND,
+    NOT_IMPLEMENTED,
+    INTERNAL_ERROR,
+}
