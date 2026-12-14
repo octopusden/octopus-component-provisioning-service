@@ -61,12 +61,14 @@ class ProvisioningControllerTest {
     }
 
     @Test
-    fun catalogueListIgnoresUrlWithoutOrigin() {
-        mockMvc
-            .perform(get("/rest/api/1/configurations").param("url", "ssh://git@example.com/a.git").with(jwt()))
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$[0].id").value("regular"))
-    }
+    fun urlWithoutOriginIsBadRequest() = assertConfigurationsBadRequest("url" to "ssh://git@example.com/a.git")
+
+    @Test
+    fun componentTemplateVersionWithoutTemplateIsBadRequest() = assertConfigurationsBadRequest("componentTemplateVersion" to "2")
+
+    @Test
+    fun profileWithTemplateIsBadRequest() =
+        assertConfigurationsBadRequest("profile" to "regular-external", "componentTemplate" to "solution")
 
     @Test
     fun resolvedConfigurationWithoutTokenIsUnauthorized() {
@@ -157,6 +159,17 @@ class ProvisioningControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(body),
             ).andExpect(status().isBadRequest)
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
+    }
+
+    private fun assertConfigurationsBadRequest(vararg params: Pair<String, String>) {
+        val request = get("/rest/api/1/configurations").with(jwt())
+        params.forEach { (name, value) -> request.param(name, value) }
+        mockMvc
+            .perform(request)
+            .andExpect(status().isBadRequest)
             .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(400))
             .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))

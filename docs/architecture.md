@@ -54,11 +54,11 @@ The service declares these endpoints:
 | Endpoint | Answers |
 | --- | --- |
 | `GET /rest/api/1/configurations` | The catalogue, as configured |
-| `GET /rest/api/1/configurations?profile=…` or `?componentTemplate=…[&componentTemplateVersion=…]`, with `url=…` repeatable | The `ResolvedConfiguration` for that origin: each field fixed or open, and the repository entry that matched each URL. **501 until implemented** |
+| `GET /rest/api/1/configurations?profile=…` or `?componentTemplate=…[&componentTemplateVersion=…]`, with `url=…` repeatable | The `ResolvedConfiguration` for that origin: each field fixed or open, and the repository entry that matched each URL. Answers 400 for a parameter combination that is not allowed, and 422 when the origin has no configuration. **501 until implemented** |
 | `GET /rest/api/1/components/{id}/provisioning` | The `ProvisioningStatus`. **501 until implemented** |
 | `POST /rest/api/1/components/{id}/provisioning` | Provisions, or continues after a failure, from a `ProvisioningRequest`; safe to repeat. **501 until implemented** |
 
-`{id}` is the component's id in the components registry. One handler serves `GET .../configurations`: with `profile` or `componentTemplate` it resolves the origin, otherwise it returns the catalogue.
+`{id}` is the component's id in the components registry. One handler serves `GET .../configurations`: with `profile` or `componentTemplate` it resolves the origin, otherwise it returns the catalogue. An origin with no configuration answers 422, not 404.
 
 ```
 caller ── GET /rest/api/1/configurations ──► security library: valid token?
