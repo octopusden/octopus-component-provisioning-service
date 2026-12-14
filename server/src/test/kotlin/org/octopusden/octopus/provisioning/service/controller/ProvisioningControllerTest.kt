@@ -139,4 +139,26 @@ class ProvisioningControllerTest {
             .andExpect(jsonPath("$.status").value(501))
             .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
     }
+
+    @Test
+    fun malformedJsonIsBadRequest() = assertBadRequest("{not json")
+
+    @Test
+    fun emptyBodyIsBadRequest() = assertBadRequest("")
+
+    @Test
+    fun repositoryWithoutUrlIsBadRequest() = assertBadRequest("""{"repositories": [{"useExisting": true}]}""")
+
+    private fun assertBadRequest(body: String) {
+        mockMvc
+            .perform(
+                post("/rest/api/1/components/c-1/provisioning")
+                    .with(jwt())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body),
+            ).andExpect(status().isBadRequest)
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
+    }
 }

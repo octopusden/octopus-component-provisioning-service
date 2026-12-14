@@ -14,6 +14,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.TestPropertySource
@@ -84,5 +85,14 @@ class ExceptionInfoHandlerTest {
             .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(header().exists("Allow"))
             .andExpect(jsonPath("$.status").value(405))
+    }
+
+    @Test
+    fun accessDeniedIsLeftToSpringSecurity() {
+        `when`(service.getStatus("c-1")).thenThrow(AccessDeniedException("no"))
+
+        mockMvc
+            .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))
+            .andExpect(status().isForbidden)
     }
 }
