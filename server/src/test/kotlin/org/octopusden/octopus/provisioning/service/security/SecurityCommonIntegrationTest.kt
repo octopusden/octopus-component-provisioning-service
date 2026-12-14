@@ -89,6 +89,14 @@ class SecurityCommonIntegrationTest {
     }
 
     @Test
+    fun apiDocsCarryTheTitleAndTheBuildVersion() {
+        val response = send("GET", "/v3/api-docs")
+        assertEquals(200, response.statusCode(), response.body())
+        assertTrue(response.body().contains("\"title\":\"Component Provisioning Service\""), response.body())
+        assertTrue(Regex("\"version\":\"[^\"]+\"").containsMatchIn(response.body()), response.body())
+    }
+
+    @Test
     fun requestWithoutTokenIsUnauthorized() {
         assertEquals(401, send("GET", "/rest/api/1/configurations", token = null).statusCode())
     }

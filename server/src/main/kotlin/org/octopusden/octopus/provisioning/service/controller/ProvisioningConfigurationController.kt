@@ -13,6 +13,7 @@ import org.octopusden.octopus.provisioning.service.service.ProvisioningConfigura
 import org.octopusden.octopus.provisioning.service.service.ProvisioningException
 import org.octopusden.octopus.provisioning.service.service.ProvisioningService
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
@@ -20,12 +21,12 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping("rest/api/1/configurations")
+@RequestMapping("rest/api/1/configurations", produces = [MediaType.APPLICATION_JSON_VALUE])
 @Tag(name = "Configurations", description = "The provisioning-configuration catalogue")
 @ApiResponse(
     responseCode = "401",
     description = "No valid token",
-    content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemDetail::class))],
+    content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemDetail::class))],
 )
 class ProvisioningConfigurationController(
     private val service: ProvisioningConfigurationService,
@@ -55,17 +56,17 @@ class ProvisioningConfigurationController(
     @ApiResponse(
         responseCode = "400",
         description = "A parameter combination that is not allowed",
-        content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemDetail::class))],
+        content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemDetail::class))],
     )
     @ApiResponse(
         responseCode = "422",
         description = "The origin has no configuration",
-        content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemDetail::class))],
+        content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemDetail::class))],
     )
     @ApiResponse(
         responseCode = "501",
         description = "Origin lookup is not implemented yet",
-        content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemDetail::class))],
+        content = [Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE, schema = Schema(implementation = ProblemDetail::class))],
     )
     fun getConfigurations(
         @Parameter(description = "A component profile") @RequestParam(required = false) profile: String?,
