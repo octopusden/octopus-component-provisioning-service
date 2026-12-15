@@ -55,7 +55,7 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `component-provisioning.configurations` | The catalogue: a list of provisioning configurations |
 | `vcs-facade.url`, `teamcity-automation-service.url`, `components-registry.url` | Base URLs of the services to call; declared, not used yet |
 
-The catalogue is served as written and is not validated. A catalogue entry looks like this:
+The catalogue is validated at startup; an invalid one stops the application with a message listing every problem. A catalogue entry looks like this:
 
 ```yaml
 component-provisioning:

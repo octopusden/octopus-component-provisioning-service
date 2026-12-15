@@ -117,6 +117,6 @@ What each part does on a request:
 
 ## Boundaries
 
-- **The catalogue is per-environment configuration.** It is served as written and is not validated yet; adding a kind of component is a configuration change, not a code change.
+- **The catalogue is per-environment configuration.** It is validated at startup (an invalid catalogue stops the application); adding a kind of component is a configuration change, not a code change.
 - **There is no database.** Later, the state of a provisioning is read from markers on the resources the service created.
 - **The service never talks to the VCS or the build server directly.** It goes through vcs-facade and the build chain automation service, so their rules stay in one place each.
