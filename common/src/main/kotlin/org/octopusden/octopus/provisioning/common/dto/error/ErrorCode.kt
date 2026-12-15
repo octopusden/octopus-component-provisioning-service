@@ -4,6 +4,7 @@ package org.octopusden.octopus.provisioning.common.dto.error
 enum class ErrorCode {
     INVALID_REQUEST,
     CONFIGURATION_NOT_FOUND,
+    COMPONENT_NOT_FOUND,
     NOT_IMPLEMENTED,
     INTERNAL_ERROR,
 }

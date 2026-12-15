@@ -2,3 +2,6 @@ spring:
   cloud:
     config:
       enabled: false
+
+components-registry:
+  url: http://localhost:0

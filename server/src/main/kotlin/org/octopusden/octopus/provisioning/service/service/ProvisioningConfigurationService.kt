@@ -10,6 +10,7 @@ import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedConfigura
 import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedField
 import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedRepository
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
+import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 

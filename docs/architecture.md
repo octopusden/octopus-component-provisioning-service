@@ -96,18 +96,23 @@ The server's packages are grouped by role, so a new piece has one obvious place:
 ```
 org.octopusden.octopus.provisioning.service
 ├── controller/      HTTP only: ProvisioningConfigurationController, ProvisioningController, advice/ExceptionInfoHandler
-├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningException
+├── service/         the use case: ProvisioningConfigurationService, ProvisioningService
 │                    (declared but not built yet; ExceptionInfoHandler answers 501)
+├── client/          calls to other services: ComponentsRegistryClient
+│   └── dto/         the registry's response types: ComponentDetail, ComponentOrigin, ComponentOriginType
+├── exception/       the failure the API reports with an HTTP status and error code: ProvisioningException
 └── configuration/   properties and wiring: ComponentProvisioningProperties, WebSecurityConfig
 ```
 
 | Package | May use | Never uses |
 | --- | --- | --- |
-| `controller` | `service`; only `common` types in and out | `configuration` |
-| `service` | `configuration` (the catalogue properties) | `controller` |
+| `controller` | `service`, `exception`; only `common` types in and out | `configuration` |
+| `service` | `configuration` (the catalogue properties), `client`, `exception` | `controller` |
+| `client` | `configuration` (the service URL), `exception` | `controller`, `service` |
+| `exception` | only the `common` error codes | `controller`, `service`, `client`, `configuration` |
 | `configuration` | everything, to wire it | — |
 
-Dependencies point one way: `controller → service → configuration`. The `common` catalogue types double as the properties model, so the service returns them without mapping.
+Dependencies point one way: `controller → service → client → configuration`; `exception` is the shared failure type, used by all of them. The `common` catalogue types double as the properties model, so the service returns them without mapping.
 
 What each part does on a request:
 

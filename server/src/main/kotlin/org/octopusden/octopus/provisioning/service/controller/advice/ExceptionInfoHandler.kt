@@ -1,7 +1,7 @@
 package org.octopusden.octopus.provisioning.service.controller.advice
 
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
-import org.octopusden.octopus.provisioning.service.service.ProvisioningException
+import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.TypeMismatchException
 import org.springframework.http.HttpStatus

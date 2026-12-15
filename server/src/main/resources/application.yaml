@@ -26,6 +26,7 @@ management:
 # auth-server:
 #   url: https://auth.example.com
 #   realm: example
+# The components registry base URL, components-registry.url, is required and set per environment.
 # The technical account for vcs-facade and teamcity-automation-service comes from the environment (Vault):
 # technical-account.username / password. It is sent as HTTP Basic auth through the gateway, which
 # turns it into a Bearer token. Not used yet.

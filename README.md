@@ -54,7 +54,8 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `technical-account.username`, `technical-account.password` | The technical account (from Vault) for vcs-facade and teamcity-automation-service, sent as HTTP Basic auth through the gateway; not used yet |
 | `octopus-security.roles` | Role to permission map; by default `ROLE_COMPONENTS_REGISTRY_EDITOR` and `ROLE_COMPONENTS_REGISTRY_TEMPLATE_CREATOR` map to `PROVISION_COMPONENTS`; it must not be empty |
 | `component-provisioning.configurations` | The catalogue: a list of provisioning configurations |
-| `vcs-facade.url`, `teamcity-automation-service.url`, `components-registry.url` | Base URLs of the services to call; declared, not used yet |
+| `components-registry.url` | Base URL of the components registry (required: startup fails without it); used for the component detail call, made with the caller's token |
+| `vcs-facade.url`, `teamcity-automation-service.url` | Base URLs of the services to call; declared, not used yet |
 
 The catalogue is validated at startup; an invalid one stops the application with a message listing every problem. A catalogue entry looks like this:
 

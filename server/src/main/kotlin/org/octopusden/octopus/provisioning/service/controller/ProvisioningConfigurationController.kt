@@ -10,8 +10,8 @@ import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedConfiguration
+import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.octopusden.octopus.provisioning.service.service.ProvisioningConfigurationService
-import org.octopusden.octopus.provisioning.service.service.ProvisioningException
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.GetMapping

@@ -3,6 +3,7 @@ package org.octopusden.octopus.provisioning.service.service
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningStatus
+import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 
