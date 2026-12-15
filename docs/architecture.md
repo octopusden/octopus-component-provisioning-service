@@ -10,7 +10,7 @@ flowchart TD
     portal["portal (another repository, later)"] -.-> client
     ft["ft (later)"] -.-> client
     server --> common
-    server -.-> registry["components registry (later)"]
+    server --> registry["components registry"]
     server -.-> vcs["vcs-facade (later)"]
     server -.-> automation["build chain automation service (later)"]
     server -.-> maven["Maven repository: template zips (later)"]
@@ -78,9 +78,9 @@ Only `common` types cross the wire, in both directions.
 
 Errors are Spring `ProblemDetail` (`application/problem+json`, `type` `about:blank`) with an `errorCode` member, built in one `@RestControllerAdvice`, `ExceptionInfoHandler`.
 
-Provisioning itself (later) adds these parts behind a provisioning API:
+Provisioning itself (later, apart from the authorization, which exists) adds these parts behind a provisioning API:
 
-- **Authorization**: before anything is created, checks that the caller holds the provisioning permission, may edit the component, and targets an allowed project.
+- **Authorization** (`ProvisioningAuthorizer`, built): before anything is created, checks that the caller holds the `PROVISION_COMPONENTS` permission, that the components registry says they may edit the component, and that every repository (and the build chain parent project, if given) is in an allowed group from `component-provisioning.allowed-targets`. Any failed check answers 403 with `FORBIDDEN`.
 - **Configuration Selector**: picks the provisioning configuration by the component's origin, or by an explicit id for a component without one.
 - **Repository Initializer**: for a repository that still needs it, downloads the template zip, fills it in and asks vcs-facade to create the repository.
 - **Build Chain Initializer**: builds the request for the build chain automation service and calls it.
@@ -96,7 +96,8 @@ The server's packages are grouped by role, so a new piece has one obvious place:
 ```
 org.octopusden.octopus.provisioning.service
 ├── controller/      HTTP only: ProvisioningConfigurationController, ProvisioningController, advice/ExceptionInfoHandler
-├── service/         the use case: ProvisioningConfigurationService, ProvisioningService
+├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningAuthorizer,
+│                    ProvisioningPermissionEvaluator (the caller's permissions)
 │                    (declared but not built yet; ExceptionInfoHandler answers 501)
 ├── client/          calls to other services: ComponentsRegistryClient
 │   └── dto/         the registry's response types: ComponentDetail, ComponentOrigin, ComponentOriginType

@@ -23,6 +23,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 @ConfigurationProperties("component-provisioning")
 data class ComponentProvisioningProperties(
     val configurations: List<ProvisioningConfiguration> = emptyList(),
+    val allowedTargets: AllowedTargets = AllowedTargets(),
 ) {
     init {
         val problems = originProblems() + configurations.flatMap { it.repositoryProblems() }
