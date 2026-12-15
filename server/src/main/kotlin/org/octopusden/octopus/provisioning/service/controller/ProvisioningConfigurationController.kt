@@ -6,12 +6,12 @@ import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
+import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedConfiguration
 import org.octopusden.octopus.provisioning.service.service.ProvisioningConfigurationService
 import org.octopusden.octopus.provisioning.service.service.ProvisioningException
-import org.octopusden.octopus.provisioning.service.service.ProvisioningService
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.GetMapping
@@ -25,7 +25,6 @@ import org.springframework.web.bind.annotation.RestController
 @ApiResponse(responseCode = "401", description = "No valid token; the `WWW-Authenticate` header says why, and there is no body")
 class ProvisioningConfigurationController(
     private val service: ProvisioningConfigurationService,
-    private val provisioningService: ProvisioningService,
 ) {
     @GetMapping
     @Operation(
@@ -34,8 +33,7 @@ class ProvisioningConfigurationController(
             "configurations. With `profile`, or `componentTemplate` and an optional `componentTemplateVersion`, " +
             "returns the one configuration that serves that origin, each field listed as fixed or open, and each " +
             "`url` with the repository entry that matched it. `profile` and `componentTemplate` cannot be " +
-            "combined, `componentTemplateVersion` needs `componentTemplate`, and `url` needs an origin. " +
-            "The origin lookup answers 501 until implemented.",
+            "combined, `componentTemplateVersion` needs `componentTemplate`, and `url` needs an origin.",
     )
     @ApiResponse(
         responseCode = "200",
@@ -50,7 +48,6 @@ class ProvisioningConfigurationController(
     )
     @ApiResponse(responseCode = "400", description = "A parameter combination that is not allowed")
     @ApiResponse(responseCode = "422", description = "The origin has no configuration")
-    @ApiResponse(responseCode = "501", description = "Origin lookup is not implemented yet")
     fun getConfigurations(
         @Parameter(description = "A component profile") @RequestParam(required = false) profile: String?,
         @Parameter(description = "A component template") @RequestParam(required = false) componentTemplate: String?,
@@ -61,7 +58,7 @@ class ProvisioningConfigurationController(
         return if (profile == null && componentTemplate == null) {
             service.getConfigurations()
         } else {
-            provisioningService.resolveConfiguration(profile, componentTemplate, componentTemplateVersion, urls.orEmpty())
+            service.resolve(Origin(profile, componentTemplate, componentTemplateVersion), urls.orEmpty())
         }
     }
 

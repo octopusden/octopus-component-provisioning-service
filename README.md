@@ -7,8 +7,9 @@ Endpoints:
 
 - `GET /rest/api/1/configurations` returns the catalogue as configured.
 - `GET /rest/api/1/configurations?profile=…` (or `?componentTemplate=…&componentTemplateVersion=…`), with
-  `url=…` repeatable, returns the configuration that serves the origin, each field fixed or open. Not
-  implemented yet: answers 501. A parameter combination that is not allowed answers 400; an origin with no
+  `url=…` repeatable, returns the configuration that serves the origin, each field fixed or open, and
+  for each URL the repository entry that matched it (the first whose `urlRegex` matches the whole URL, else the
+  default entry). It reads the catalogue only. A parameter combination that is not allowed answers 400; an origin with no
   configuration answers 422.
 - `GET /rest/api/1/components/{id}/provisioning` returns the provisioning status of a component. Not
   implemented yet: answers 501.

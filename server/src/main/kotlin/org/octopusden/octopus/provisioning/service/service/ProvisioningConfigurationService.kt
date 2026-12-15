@@ -1,8 +1,14 @@
 package org.octopusden.octopus.provisioning.service.service
 
+import org.octopusden.octopus.provisioning.common.dto.configuration.BuildChain
 import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
+import org.octopusden.octopus.provisioning.common.dto.configuration.RepositoryEntry
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
+import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedBuildChain
+import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedConfiguration
+import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedField
+import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedRepository
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -31,6 +37,41 @@ class ProvisioningConfigurationService(
         } else {
             selectByOrigin(origin) ?: notFound("No configuration for origin $origin")
         }
+
+    /**
+     * The configuration selected as by [select], with each field fixed or open, and for each of [urls] the first
+     * repository entry whose regex matches the whole URL, or else the default entry.
+     */
+    fun resolve(
+        origin: Origin?,
+        urls: List<String>,
+        configurationId: String? = null,
+    ): ResolvedConfiguration {
+        val configuration = select(origin, configurationId)
+        return ResolvedConfiguration(
+            id = configuration.id,
+            version = configuration.version,
+            buildChain = configuration.buildChain?.let(::resolveBuildChain),
+            repositories = urls.map { resolveRepository(it, configuration.repositories) },
+        )
+    }
+
+    private fun resolveBuildChain(buildChain: BuildChain) =
+        ResolvedBuildChain(
+            parentProjectId = resolveField(buildChain.parentProjectId),
+            minorVersion = resolveField(buildChain.minorVersion),
+            extraStages = buildChain.extraStages,
+        )
+
+    private fun resolveRepository(
+        url: String,
+        entries: List<RepositoryEntry>,
+    ): ResolvedRepository {
+        val entry = entries.find { it.urlRegex?.toRegex()?.matches(url) == true } ?: entries.find { it.urlRegex == null }
+        return ResolvedRepository(url, entry, resolveField(entry?.useExisting), entry?.template)
+    }
+
+    private fun <T : Any> resolveField(value: T?) = if (value != null) ResolvedField(true, value) else ResolvedField<T>(false)
 
     private fun selectByOrigin(origin: Origin): ProvisioningConfiguration? =
         if (origin.profile != null) {
