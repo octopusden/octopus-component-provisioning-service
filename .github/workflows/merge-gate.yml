@@ -14,7 +14,7 @@ jobs:
     uses: ./.github/workflows/build.yml
 
   quality:
-    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-quality-gates.yml@v3.4.1
+    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-quality-gates.yml@v3.6.0
     with:
       java-version: '25'
 
@@ -22,13 +22,10 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-security-reports.yml@v3.4.1
+    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-security-reports.yml@v3.6.0
     with:
       java-version: '25'
       codeql-category: /component-provisioning-service-codeql
-      # Trivy cannot install while get.trivy.dev does not resolve, and this repository has no cached
-      # binary. Re-enable once the shared workflow installs Trivy from its GitHub release.
-      enable-trivy: false
 
   gate-merge:
     name: gate/merge
@@ -36,6 +33,6 @@ jobs:
     needs: [ build, quality, security ]
     runs-on: ubuntu-latest
     steps:
-      - uses: octopusden/octopus-base/.github/actions/merge-gate@v3.4.1
+      - uses: octopusden/octopus-base/.github/actions/merge-gate@v3.6.0
         with:
           needs: ${{ toJson(needs) }}
