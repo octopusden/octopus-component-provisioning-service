@@ -94,6 +94,14 @@ class ProvisioningAuthorizerTest {
     }
 
     @Test
+    fun aNumberAfterTheColonIsPartOfTheGroupOnlyInTheScpForm() {
+        val scp = listOf("git@host:123/team/repo.git")
+        assertForbidden { authorizer(groups = listOf("team")).authorize(scp) }
+        authorizer(groups = listOf("123/team")).authorize(scp)
+        authorizer(groups = listOf("team")).authorize(listOf("ssh://git@host:7999/team/repo.git"))
+    }
+
+    @Test
     fun aUrlWithoutDotGitIsForbidden() {
         assertForbidden { authorizer().authorize(listOf("ssh://git@host/GROUP/repo")) }
     }

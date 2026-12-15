@@ -61,6 +61,7 @@ class ProvisioningAuthorizer(
     private fun forbidden(message: String): Nothing = throw ProvisioningException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, message)
 
     private companion object {
-        val SSH_URL = Regex("""(?:ssh://)?[^/@]+@[^/:]+(?::\d+(?=/))?[:/](?:scm/)?((?:[^/]+/)+)[^/]+\.git""")
+        // `ssh://user@host[:port]/PATH`, or scp-like `user@host:PATH`, where a number after the colon is part of the path
+        val SSH_URL = Regex("""(?:ssh://[^/@]+@[^/:]+(?::\d+)?/|[^/@:]+@[^/:]+:)(?:scm/)?((?:[^/]+/)+)[^/]+\.git""")
     }
 }
