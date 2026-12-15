@@ -80,6 +80,25 @@ class ProvisioningAuthorizerTest {
     }
 
     @Test
+    fun aLeadingScmIsNotPartOfTheGroup() {
+        val scmUrl = listOf("ssh://git@host/scm/OTHER/repo.git")
+        assertForbidden { authorizer(groups = listOf("scm")).authorize(scmUrl) }
+        authorizer(groups = listOf("other")).authorize(scmUrl)
+    }
+
+    @Test
+    fun theGroupIsEverySegmentBeforeTheRepository() {
+        val nested = listOf("ssh://git@host/team/sub/repo.git")
+        assertForbidden { authorizer(groups = listOf("team")).authorize(nested) }
+        authorizer(groups = listOf("team/sub")).authorize(nested)
+    }
+
+    @Test
+    fun aUrlWithoutDotGitIsForbidden() {
+        assertForbidden { authorizer().authorize(listOf("ssh://git@host/GROUP/repo")) }
+    }
+
+    @Test
     fun aParentProjectNotOnTheListIsForbidden() {
         assertForbidden { authorizer().authorize(parentProject = "Other") }
     }

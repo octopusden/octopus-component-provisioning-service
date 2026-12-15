@@ -37,7 +37,7 @@ class ProvisioningAuthorizer(
         val component = componentsRegistryClient.getComponent(componentId, bearerToken)
         if (component.canEdit != true) forbidden("The caller may not edit component '$componentId'")
         repositoryUrls.forEach { url ->
-            if (repositoryGroup(url)?.lowercase() !in allowedGroups) forbidden("Repository '$url' is not in an allowed group")
+            if (repositoryGroup(url) !in allowedGroups) forbidden("Repository '$url' is not in an allowed group")
         }
         if (buildChainParentProject != null && buildChainParentProject.lowercase() !in allowedParentProjects) {
             forbidden("Build chain parent project '$buildChainParentProject' is not allowed")
@@ -45,12 +45,22 @@ class ProvisioningAuthorizer(
         return component
     }
 
-    /** The project or organisation of an SSH URL, `ssh://git@host[:port]/GROUP/repo.git` or `git@host:GROUP/repo.git`. */
-    private fun repositoryGroup(url: String): String? = SSH_URL.matchEntire(url)?.groupValues?.get(1)
+    /**
+     * The project or organisation of an SSH URL, `ssh://git@host[:port]/GROUP/repo.git` or `git@host:GROUP/repo.git`,
+     * resolved as vcs-facade does: every path segment before the repository name (so `team/sub`), after dropping a
+     * leading `scm/` (Bitbucket). The URL must end in `.git`. The VCS type is unknown here, so a Gitea organisation
+     * named `scm` cannot be told apart.
+     */
+    private fun repositoryGroup(url: String): String? =
+        SSH_URL
+            .matchEntire(url.lowercase())
+            ?.groupValues
+            ?.get(1)
+            ?.trimEnd('/')
 
     private fun forbidden(message: String): Nothing = throw ProvisioningException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, message)
 
     private companion object {
-        val SSH_URL = Regex("""(?:ssh://)?[^/@]+@[^/:]+(?::\d+(?=/))?[:/]([^/]+)/.+""")
+        val SSH_URL = Regex("""(?:ssh://)?[^/@]+@[^/:]+(?::\d+(?=/))?[:/](?:scm/)?((?:[^/]+/)+)[^/]+\.git""")
     }
 }
