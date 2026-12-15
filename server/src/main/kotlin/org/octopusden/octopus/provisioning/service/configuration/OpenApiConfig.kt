@@ -7,6 +7,8 @@ import io.swagger.v3.oas.models.info.Info
 import io.swagger.v3.oas.models.media.Content
 import io.swagger.v3.oas.models.media.MediaType
 import io.swagger.v3.oas.models.media.Schema
+import io.swagger.v3.oas.models.media.StringSchema
+import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.springdoc.core.customizers.OpenApiCustomizer
 import org.springframework.boot.info.BuildProperties
 import org.springframework.context.annotation.Bean
@@ -22,7 +24,9 @@ class OpenApiConfig {
 
     /**
      * Gives every 4xx and 5xx response an `application/problem+json` [ProblemDetail] body, replacing the
-     * return-type content springdoc adds by default.
+     * return-type content springdoc adds by default. 401 gets no body, because Spring Security sends only
+     * the status and a `WWW-Authenticate` header. The schema is reshaped to match the Jackson mixin: the
+     * unwrapped `properties` is dropped and the top-level `errorCode` is added.
      */
     @Bean
     fun problemDetailCustomizer(): OpenApiCustomizer =
@@ -30,12 +34,23 @@ class OpenApiConfig {
             val components = openApi.components ?: Components().also { openApi.components = it }
             val resolved = ModelConverters.getInstance().readAllAsResolvedSchema(ProblemDetail::class.java)
             resolved.referencedSchemas.forEach { (name, schema) -> components.addSchemas(name, schema) }
+            components.schemas["ProblemDetail"]?.let { schema ->
+                schema.properties?.remove("properties")
+                schema.addProperty(
+                    "errorCode",
+                    StringSchema()
+                        ._enum(ErrorCode.entries.map { it.name })
+                        .description("The application error code clients branch on; absent on framework errors"),
+                )
+            }
             val problem =
                 MediaType().schema(Schema<Any>().`$ref`("#/components/schemas/ProblemDetail"))
             for (path in openApi.paths.orEmpty().values) {
                 for (operation in path.readOperations()) {
                     for ((code, response) in operation.responses.orEmpty()) {
-                        if (isError(code)) {
+                        if (code == "401") {
+                            response.content = null
+                        } else if (isError(code)) {
                             response.content = Content().addMediaType("application/problem+json", problem)
                         }
                     }

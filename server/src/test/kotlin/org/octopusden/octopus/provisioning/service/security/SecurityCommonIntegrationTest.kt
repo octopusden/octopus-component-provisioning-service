@@ -110,6 +110,17 @@ class SecurityCommonIntegrationTest {
     }
 
     @Test
+    fun apiDocsDescribeTheProblemDetailBodyAndAnUnauthorizedResponseWithoutOne() {
+        val docs = jacksonObjectMapper().readTree(send("GET", "/v3/api-docs").body())
+        val properties = docs["components"]["schemas"]["ProblemDetail"]["properties"]
+        val errorCodes = properties["errorCode"]["enum"].map { it.asText() }
+        assertTrue("INVALID_REQUEST" in errorCodes, properties.toString())
+        assertFalse(properties.has("properties"), properties.toString())
+        val unauthorized = docs["paths"]["/rest/api/1/components/{id}/provisioning"]["post"]["responses"]["401"]
+        assertTrue(unauthorized["content"] == null, unauthorized.toString())
+    }
+
+    @Test
     fun requestWithoutTokenIsUnauthorized() {
         assertEquals(401, send("GET", "/rest/api/1/configurations", token = null).statusCode())
     }

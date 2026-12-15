@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 @RequestMapping("rest/api/1/configurations", produces = [MediaType.APPLICATION_JSON_VALUE])
 @Tag(name = "Configurations", description = "The provisioning-configuration catalogue")
-@ApiResponse(responseCode = "401", description = "No valid token")
+@ApiResponse(responseCode = "401", description = "No valid token; the `WWW-Authenticate` header says why, and there is no body")
 class ProvisioningConfigurationController(
     private val service: ProvisioningConfigurationService,
     private val provisioningService: ProvisioningService,

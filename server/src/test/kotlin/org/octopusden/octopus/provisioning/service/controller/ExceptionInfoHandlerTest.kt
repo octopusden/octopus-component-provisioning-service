@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.security.access.AccessDeniedException
+import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
 import org.springframework.test.context.TestPropertySource
@@ -94,5 +95,14 @@ class ExceptionInfoHandlerTest {
         mockMvc
             .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))
             .andExpect(status().isForbidden)
+    }
+
+    @Test
+    fun authenticationExceptionIsLeftToSpringSecurity() {
+        `when`(service.getStatus("c-1")).thenThrow(BadCredentialsException("no"))
+
+        mockMvc
+            .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))
+            .andExpect(status().isUnauthorized)
     }
 }
