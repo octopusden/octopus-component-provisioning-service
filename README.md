@@ -51,13 +51,17 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | Key | Meaning |
 |---|---|
 | `auth-server.url`, `auth-server.realm` | The Keycloak server and realm; the token issuer (`spring.security.oauth2.resourceserver.jwt.issuer-uri`) is derived from them |
-| `technical-account.username`, `technical-account.password` | The technical account (from Vault) for vcs-facade and teamcity-automation-service, sent as HTTP Basic auth through the gateway; not used yet |
+| `technical-account.username`, `technical-account.password` | The technical account (from Vault) for vcs-facade and teamcity-automation-service, sent as HTTP Basic auth through the gateway. The gateway splits the credentials at the first `:`, so the password must not contain a colon. Used for vcs-facade from the repository step on; not used for teamcity-automation-service yet |
 | `octopus-security.roles` | Role to permission map; by default `ROLE_COMPONENTS_REGISTRY_EDITOR` and `ROLE_COMPONENTS_REGISTRY_TEMPLATE_CREATOR` map to `PROVISION_COMPONENTS`; it must not be empty |
 | `component-provisioning.configurations` | The catalogue: a list of provisioning configurations |
 | `component-provisioning.allowed-targets.repository-groups` | The projects or organisations (the group of a repository SSH URL as vcs-facade resolves it: the path before the repository name, which may be several segments such as `team/sub`, with a leading `scm/` ignored; compared ignoring case) provisioning may create repositories in; empty allows nothing |
 | `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared ignoring case); empty allows nothing |
 | `components-registry.url` | Base URL of the components registry (required: startup fails without it); used for the component detail call, made with the caller's token |
-| `vcs-facade.url`, `teamcity-automation-service.url` | Base URLs of the services to call; declared, not used yet |
+| `vcs-facade.url` | Base URL of vcs-facade |
+| `artifactory.url` | Base URL of Artifactory, where the template zips are downloaded from |
+| `artifactory.token` | The token (from Vault) the service authenticates to Artifactory with |
+| `artifactory.repository` | The Artifactory repository that holds the template zips |
+| `teamcity-automation-service.url` | Base URL of the build chain automation service; declared, not used yet |
 
 Both allowed-targets lists default to empty, so provisioning is refused until they are configured.
 
@@ -79,3 +83,68 @@ component-provisioning:
         extraStages:
           - name: "UAT"
 ```
+
+### Templates
+
+A repository entry's `template` says what a new repository is filled with. Without a `template` the repository is
+created empty. A template is a zip of files in Artifactory. It holds no descriptor: which values go where is
+declared here in the catalogue, next to the template's coordinates, so the team that owns the catalogue sees the whole
+picture in one place.
+
+```yaml
+template:
+  byLabel:                                   # the component's labels in the components registry pick the entry
+    helm:
+      gav: "com.example:helm-template:1.0"
+      parameters:
+        APP_NAME: componentName              # ${APP_NAME} in the files becomes the component's name
+        APP_TITLE: componentDisplayName
+    ansible: "com.example:ansible-template:2.1"   # a plain string: no parameters, copied as it is
+```
+
+A fixed template has the same block without `byLabel`: `template: { gav: "…", parameters: { … } }`, or just
+`template: "<groupId>:<artifactId>:<version>"`.
+
+- **`gav`** is the Maven coordinates `<groupId>:<artifactId>:<version>` of the template zip. The file downloaded is
+  `<artifactId>-<version>.zip`, without a classifier.
+- **`parameters`** maps a placeholder name to where its value comes from. A name is letters, digits and `_`, and does
+  not start with a digit. The value comes from this fixed list, all read from the components registry:
+
+  | `from` | Value |
+  |---|---|
+  | `componentName` | The component's name |
+  | `componentDisplayName` | The component's display name |
+  | `componentId` | The component's id (UUID) |
+
+  A new source is added to the service when a template needs one. A catalogue with an unknown `from`, an invalid
+  placeholder name or a malformed `gav` does not load.
+- **Filling.** Only `${NAME}` for a name declared in `parameters` is replaced. Any other `${…}` stays as it is; there are
+  no defaults and no escapes. The replacement applies to every file whose content is valid UTF-8; every other file is
+  copied byte for byte. Names of files and directories are not changed. If a declared value is empty in the
+  registry for this component, the request is refused with 422 before anything is created.
+- **`byLabel`** picks the entry by the component's labels. Before the repository has been created, exactly one of the
+  listed labels must be on the component, otherwise the request is refused with 422. If the repository was created but
+  is not finished, and the component's labels now name a different template than the one recorded on the repository,
+  that is a conflict; the template is never switched. For a finished repository the labels are not read.
+- **A missing zip** in Artifactory answers 502.
+
+#### What is recorded on the repository
+
+When the service creates a repository it writes a marker as the repository description, and vcs-facade also keeps it in
+the root commit. It is one line of ASCII, at most 255 characters (vcs-facade's limit):
+
+```
+octopus-provisioning/1 c=<component id> p=<configuration id>@<version> t=<template gav, or -> h=<16 hex>
+```
+
+`h` is a checksum of the branch, the template and the filled parameter values, so a repeated request can tell whether
+anything it was given has changed. The marker is the reference from then on, not the registry:
+
+- a repository with the marker and commits is **done**, and later changes in the registry are ignored;
+- a repository with the marker but no commits is **unfinished**: a request repeats the creation, unless the branch,
+  the template or a parameter value now differs from what the marker records, which is a conflict and nothing is pushed;
+- a repository with another description, or none, was not created for this component: the answer is 409 with the
+  root commit's marker in the detail, and nothing is written. The caller may choose `useExisting` for it.
+
+The catalogue is refused at startup if the longest marker it can produce (the longest `gav`, including those under
+`byLabel`) does not fit in 255 characters.
