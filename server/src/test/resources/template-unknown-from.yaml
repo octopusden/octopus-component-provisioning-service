@@ -1,0 +1,9 @@
+component-provisioning:
+  configurations:
+    - id: unknown
+      version: 1
+      repositories:
+        - template:
+            gav: "g:a:1"
+            parameters:
+              NAME: componentTitle

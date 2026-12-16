@@ -7,7 +7,11 @@ component-provisioning:
       repositories:
         - template:
             byLabel:
-              helm: "com.example:helm-template:1.0"
+              helm:
+                gav: "com.example:helm-template:1.0"
+                parameters:
+                  APP_NAME: componentName
+                  APP_TITLE: componentDisplayName
               ansible: "com.example:ansible-template:1.0"
       buildChain:
         parentProjectId: example-project

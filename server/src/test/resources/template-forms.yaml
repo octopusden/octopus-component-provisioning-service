@@ -1,0 +1,19 @@
+component-provisioning:
+  configurations:
+    - id: forms
+      version: 1
+      repositories:
+        - urlRegex: "plain"
+          template: "g:plain:1"
+        - urlRegex: "block"
+          template:
+            gav: "g:block:1"
+            parameters:
+              NAME: componentName
+        - template:
+            byLabel:
+              a: "g:a:1"
+              b:
+                gav: "g:b:1"
+                parameters:
+                  ID: componentId

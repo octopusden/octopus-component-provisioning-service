@@ -63,6 +63,7 @@ data class ComponentProvisioningProperties(
             } else if (!seen.add(entry.urlRegex)) {
                 problems += "Configuration '$id': repository entry ${entry.urlRegex} repeats an earlier urlRegex and never matches"
             }
+            entry.template?.let { problems += it.problems("Configuration '$id': repository entry ${entry.urlRegex ?: "(default)"}") }
             entry.urlRegex?.let { regex ->
                 runCatching { Regex(regex) }.onFailure { problems += "Configuration '$id': urlRegex '$regex' is not a valid regex" }
             }

@@ -42,7 +42,7 @@ The types sit in `org.octopusden.octopus.provisioning.common.dto`, in sub-packag
 
 | Package | For |
 | --- | --- |
-| `dto.configuration` | The catalogue: `ProvisioningConfiguration` and its parts (`Origin`, `RepositoryEntry`, `TemplateRef`, `BuildChain`, `ExtraStage`) |
+| `dto.configuration` | The catalogue: `ProvisioningConfiguration` and its parts (`Origin`, `RepositoryEntry`, `TemplateRef`, `TemplateSpec`, `TemplateValue`, `BuildChain`, `ExtraStage`) |
 | `dto.resolved` | The answer to "which configuration serves this origin": `ResolvedConfiguration`, with each field marked fixed or open |
 | `dto.provisioning` | Provisioning: the request a caller sends (`ProvisioningRequest`) and the status it gets back (`ProvisioningStatus`, `ProvisioningState`) |
 | `dto.error` | `ErrorCode`, the codes clients branch on |
