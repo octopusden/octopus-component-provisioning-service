@@ -1,6 +1,7 @@
 package org.octopusden.octopus.provisioning.service.configuration
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.springframework.boot.context.properties.EnableConfigurationProperties
@@ -16,14 +17,23 @@ class ClientUrlPropertiesTest {
     )
     class TestConfig
 
-    private val runner = ApplicationContextRunner().withUserConfiguration(TestConfig::class.java)
+    private val runner =
+        ApplicationContextRunner()
+            .withUserConfiguration(TestConfig::class.java)
+            .withPropertyValues("components-registry.url=https://registry.example.com")
 
     @Test
-    fun nullByDefault() {
+    fun optionalUrlsAreNullByDefault() {
         runner.run { context ->
             assertNull(context.getBean(VcsFacadeProperties::class.java).url)
             assertNull(context.getBean(TeamcityAutomationServiceProperties::class.java).url)
-            assertNull(context.getBean(ComponentsRegistryProperties::class.java).url)
+        }
+    }
+
+    @Test
+    fun missingRegistryUrlFailsStartup() {
+        ApplicationContextRunner().withUserConfiguration(TestConfig::class.java).run { context ->
+            assertNotNull(context.startupFailure)
         }
     }
 

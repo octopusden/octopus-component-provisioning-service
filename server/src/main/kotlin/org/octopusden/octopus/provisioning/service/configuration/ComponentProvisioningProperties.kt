@@ -1,11 +1,12 @@
 package org.octopusden.octopus.provisioning.service.configuration
 
+import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 /**
- * The service's settings. The catalogue is per-environment configuration, served as it is written; it is
- * not validated here.
+ * The service's settings. The catalogue is per-environment configuration. It is validated when it is loaded:
+ * a catalogue with any problem stops the application from starting, with one message listing all of them.
  *
  * ```yaml
  * component-provisioning:
@@ -22,4 +23,50 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 @ConfigurationProperties("component-provisioning")
 data class ComponentProvisioningProperties(
     val configurations: List<ProvisioningConfiguration> = emptyList(),
-)
+    val allowedTargets: AllowedTargets = AllowedTargets(),
+) {
+    init {
+        val problems = originProblems() + configurations.flatMap { it.repositoryProblems() }
+        require(problems.isEmpty()) { "Invalid provisioning catalogue:\n" + problems.joinToString("\n") }
+    }
+
+    /** Each origin may be served by one configuration only; a template without a version counts as its own origin. */
+    private fun originProblems(): List<String> {
+        val servedBy = mutableMapOf<Origin, String>()
+        return configurations.flatMap { configuration ->
+            configuration.origins.mapNotNull { origin ->
+                val shape = origin.shapeProblem()
+                val first = servedBy.putIfAbsent(origin, configuration.id)
+                when {
+                    shape != null -> "Configuration '${configuration.id}': $shape"
+                    first != null -> "Configuration '${configuration.id}': origin $origin is already served by '$first'"
+                    else -> null
+                }
+            }
+        }
+    }
+
+    private fun Origin.shapeProblem(): String? =
+        when {
+            (profile == null) == (componentTemplate == null) -> "origin $this must set exactly one of profile and componentTemplate"
+            profile != null && componentTemplateVersion != null -> "origin $this has a componentTemplateVersion without a componentTemplate"
+            else -> null
+        }
+
+    private fun ProvisioningConfiguration.repositoryProblems(): List<String> {
+        val problems = mutableListOf<String>()
+        val seen = mutableSetOf<String?>()
+        repositories.forEach { entry ->
+            if (null in seen) {
+                val name = entry.urlRegex ?: "(default)"
+                problems += "Configuration '$id': repository entry $name comes after the default entry, never matches"
+            } else if (!seen.add(entry.urlRegex)) {
+                problems += "Configuration '$id': repository entry ${entry.urlRegex} repeats an earlier urlRegex and never matches"
+            }
+            entry.urlRegex?.let { regex ->
+                runCatching { Regex(regex) }.onFailure { problems += "Configuration '$id': urlRegex '$regex' is not a valid regex" }
+            }
+        }
+        return problems
+    }
+}

@@ -10,7 +10,7 @@ flowchart TD
     portal["portal (another repository, later)"] -.-> client
     ft["ft (later)"] -.-> client
     server --> common
-    server -.-> registry["components registry (later)"]
+    server --> registry["components registry"]
     server -.-> vcs["vcs-facade (later)"]
     server -.-> automation["build chain automation service (later)"]
     server -.-> maven["Maven repository: template zips (later)"]
@@ -54,7 +54,7 @@ The service declares these endpoints:
 | Endpoint | Answers |
 | --- | --- |
 | `GET /rest/api/1/configurations` | The catalogue, as configured |
-| `GET /rest/api/1/configurations?profile=…` or `?componentTemplate=…[&componentTemplateVersion=…]`, with `url=…` repeatable | The `ResolvedConfiguration` for that origin: each field fixed or open, and the repository entry that matched each URL. Answers 400 for a parameter combination that is not allowed, and 422 when the origin has no configuration. **501 until implemented** |
+| `GET /rest/api/1/configurations?profile=…` or `?componentTemplate=…[&componentTemplateVersion=…]`, with `url=…` repeatable | The `ResolvedConfiguration` for that origin: each field fixed or open, and the repository entry that matched each URL: the first whose `urlRegex` matches the whole URL, else the default entry. Reads the catalogue only. Answers 400 for a parameter combination that is not allowed, and 422 when the origin has no configuration |
 | `GET /rest/api/1/components/{id}/provisioning` | The `ProvisioningStatus`. **501 until implemented** |
 | `POST /rest/api/1/components/{id}/provisioning` | Provisions, or continues after a failure, from a `ProvisioningRequest`; safe to repeat. **501 until implemented** |
 
@@ -78,9 +78,9 @@ Only `common` types cross the wire, in both directions.
 
 Errors are Spring `ProblemDetail` (`application/problem+json`, `type` `about:blank`) with an `errorCode` member, built in one `@RestControllerAdvice`, `ExceptionInfoHandler`.
 
-Provisioning itself (later) adds these parts behind a provisioning API:
+Provisioning itself (later, apart from the authorization, which exists) adds these parts behind a provisioning API:
 
-- **Authorization**: before anything is created, checks that the caller holds the provisioning permission, may edit the component, and targets an allowed project.
+- **Authorization** (`ProvisioningAuthorizer`, built): before anything is created, checks that the caller holds the `PROVISION_COMPONENTS` permission, that the components registry says they may edit the component, and that every repository (and the build chain parent project, if given) is in an allowed group from `component-provisioning.allowed-targets`. Any failed check answers 403 with `FORBIDDEN`.
 - **Configuration Selector**: picks the provisioning configuration by the component's origin, or by an explicit id for a component without one.
 - **Repository Initializer**: for a repository that still needs it, downloads the template zip, fills it in and asks vcs-facade to create the repository.
 - **Build Chain Initializer**: builds the request for the build chain automation service and calls it.
@@ -96,18 +96,24 @@ The server's packages are grouped by role, so a new piece has one obvious place:
 ```
 org.octopusden.octopus.provisioning.service
 ├── controller/      HTTP only: ProvisioningConfigurationController, ProvisioningController, advice/ExceptionInfoHandler
-├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningException
+├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningAuthorizer,
+│                    ProvisioningPermissionEvaluator (the caller's permissions)
 │                    (declared but not built yet; ExceptionInfoHandler answers 501)
+├── client/          calls to other services: ComponentsRegistryClient
+│   └── dto/         the registry's response types: ComponentDetail, ComponentOrigin, ComponentOriginType
+├── exception/       the failure the API reports with an HTTP status and error code: ProvisioningException
 └── configuration/   properties and wiring: ComponentProvisioningProperties, WebSecurityConfig
 ```
 
 | Package | May use | Never uses |
 | --- | --- | --- |
-| `controller` | `service`; only `common` types in and out | `configuration` |
-| `service` | `configuration` (the catalogue properties) | `controller` |
+| `controller` | `service`, `exception`; only `common` types in and out | `configuration` |
+| `service` | `configuration` (the catalogue properties), `client`, `exception` | `controller` |
+| `client` | `configuration` (the service URL), `exception` | `controller`, `service` |
+| `exception` | only the `common` error codes | `controller`, `service`, `client`, `configuration` |
 | `configuration` | everything, to wire it | — |
 
-Dependencies point one way: `controller → service → configuration`. The `common` catalogue types double as the properties model, so the service returns them without mapping.
+Dependencies point one way: `controller → service → client → configuration`; `exception` is the shared failure type, used by all of them. The `common` catalogue types double as the properties model, so the service returns them without mapping.
 
 What each part does on a request:
 
@@ -117,6 +123,6 @@ What each part does on a request:
 
 ## Boundaries
 
-- **The catalogue is per-environment configuration.** It is served as written and is not validated yet; adding a kind of component is a configuration change, not a code change.
+- **The catalogue is per-environment configuration.** It is validated at startup (an invalid catalogue stops the application); adding a kind of component is a configuration change, not a code change.
 - **There is no database.** Later, the state of a provisioning is read from markers on the resources the service created.
 - **The service never talks to the VCS or the build server directly.** It goes through vcs-facade and the build chain automation service, so their rules stay in one place each.

@@ -78,32 +78,6 @@ class ProvisioningControllerTest {
     }
 
     @Test
-    fun resolvedConfigurationByProfileIsNotImplemented() {
-        mockMvc
-            .perform(get("/rest/api/1/configurations").param("profile", "regular-external").with(jwt()))
-            .andExpect(status().isNotImplemented)
-            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-            .andExpect(jsonPath("$.status").value(501))
-            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
-    }
-
-    @Test
-    fun resolvedConfigurationByTemplateIsNotImplemented() {
-        mockMvc
-            .perform(
-                get("/rest/api/1/configurations")
-                    .param("componentTemplate", "solution")
-                    .param("componentTemplateVersion", "2")
-                    .param("url", "ssh://git@example.com/a.git")
-                    .param("url", "ssh://git@example.com/b.git")
-                    .with(jwt()),
-            ).andExpect(status().isNotImplemented)
-            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-            .andExpect(jsonPath("$.status").value(501))
-            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
-    }
-
-    @Test
     fun statusWithoutTokenIsUnauthorized() {
         mockMvc.perform(get("/rest/api/1/components/c-1/provisioning")).andExpect(status().isUnauthorized)
     }
