@@ -13,6 +13,7 @@ import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
 import org.octopusden.octopus.provisioning.service.configuration.AllowedTargets
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
+import org.octopusden.octopus.provisioning.service.security.ProvisioningPermissionEvaluator
 import org.springframework.http.HttpStatus
 
 class ProvisioningAuthorizerTest {

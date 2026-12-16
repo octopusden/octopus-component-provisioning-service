@@ -1,4 +1,4 @@
-package org.octopusden.octopus.provisioning.service.service
+package org.octopusden.octopus.provisioning.service.security
 
 import org.octopusden.cloud.commons.security.BasePermissionEvaluator
 import org.octopusden.cloud.commons.security.SecurityService

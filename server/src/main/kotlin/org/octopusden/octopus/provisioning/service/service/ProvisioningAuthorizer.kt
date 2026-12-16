@@ -5,6 +5,7 @@ import org.octopusden.octopus.provisioning.service.client.ComponentsRegistryClie
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
+import org.octopusden.octopus.provisioning.service.security.ProvisioningPermissionEvaluator
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 
