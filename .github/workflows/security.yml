@@ -18,12 +18,9 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-security-reports.yml@v3.4.1
+    uses: octopusden/octopus-base/.github/workflows/common-java-gradle-security-reports.yml@v3.6.0
     with:
       java-version: '25'
       # Must match merge-gate.yml: a different category makes GitHub treat PR and main analyses
       # as separate configurations.
       codeql-category: /component-provisioning-service-codeql
-      # Trivy cannot install while get.trivy.dev does not resolve, and this repository has no cached
-      # binary. Re-enable once the shared workflow installs Trivy from its GitHub release.
-      enable-trivy: false

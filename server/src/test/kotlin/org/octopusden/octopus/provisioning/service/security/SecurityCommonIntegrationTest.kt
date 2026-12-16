@@ -1,5 +1,6 @@
 package org.octopusden.octopus.provisioning.service.security
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.RSASSASigner
@@ -86,6 +87,37 @@ class SecurityCommonIntegrationTest {
             assertEquals(200, response.statusCode(), "$path: ${response.body()}")
             assertTrue(response.body().contains("\"status\":\"UP\""), "$path: ${response.body()}")
         }
+    }
+
+    @Test
+    fun apiDocsCarryTheTitleAndTheBuildVersion() {
+        val response = send("GET", "/v3/api-docs")
+        assertEquals(200, response.statusCode(), response.body())
+        assertTrue(response.body().contains("\"title\":\"Component Provisioning Service\""), response.body())
+        assertTrue(Regex("\"version\":\"[^\"]+\"").containsMatchIn(response.body()), response.body())
+    }
+
+    @Test
+    fun apiDocsDeclareProblemDetailOnErrorResponsesOnly() {
+        val docs = jacksonObjectMapper().readTree(send("GET", "/v3/api-docs").body())
+        val responses = docs["paths"]["/rest/api/1/components/{id}/provisioning"]["post"]["responses"]
+        assertTrue(
+            responses["422"]["content"]["application/problem+json"]["schema"]["\$ref"].asText().endsWith("/ProblemDetail"),
+            responses["422"].toString(),
+        )
+        assertTrue(responses["200"]["content"]["application/problem+json"] == null, responses["200"].toString())
+        assertTrue(docs["components"]["schemas"].has("ProblemDetail"))
+    }
+
+    @Test
+    fun apiDocsDescribeTheProblemDetailBodyAndAnUnauthorizedResponseWithoutOne() {
+        val docs = jacksonObjectMapper().readTree(send("GET", "/v3/api-docs").body())
+        val properties = docs["components"]["schemas"]["ProblemDetail"]["properties"]
+        val errorCodes = properties["errorCode"]["enum"].map { it.asText() }
+        assertTrue("INVALID_REQUEST" in errorCodes, properties.toString())
+        assertFalse(properties.has("properties"), properties.toString())
+        val unauthorized = docs["paths"]["/rest/api/1/components/{id}/provisioning"]["post"]["responses"]["401"]
+        assertTrue(unauthorized["content"] == null, unauthorized.toString())
     }
 
     @Test

@@ -18,6 +18,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
@@ -60,12 +61,14 @@ class ProvisioningControllerTest {
     }
 
     @Test
-    fun catalogueListIgnoresUrlWithoutOrigin() {
-        mockMvc
-            .perform(get("/rest/api/1/configurations").param("url", "ssh://git@example.com/a.git").with(jwt()))
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$[0].id").value("regular"))
-    }
+    fun urlWithoutOriginIsBadRequest() = assertConfigurationsBadRequest("url" to "ssh://git@example.com/a.git")
+
+    @Test
+    fun componentTemplateVersionWithoutTemplateIsBadRequest() = assertConfigurationsBadRequest("componentTemplateVersion" to "2")
+
+    @Test
+    fun profileWithTemplateIsBadRequest() =
+        assertConfigurationsBadRequest("profile" to "regular-external", "componentTemplate" to "solution")
 
     @Test
     fun resolvedConfigurationWithoutTokenIsUnauthorized() {
@@ -79,7 +82,9 @@ class ProvisioningControllerTest {
         mockMvc
             .perform(get("/rest/api/1/configurations").param("profile", "regular-external").with(jwt()))
             .andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.error.code").value(501))
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(501))
+            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
     }
 
     @Test
@@ -93,7 +98,9 @@ class ProvisioningControllerTest {
                     .param("url", "ssh://git@example.com/b.git")
                     .with(jwt()),
             ).andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.error.code").value(501))
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(501))
+            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
     }
 
     @Test
@@ -106,7 +113,9 @@ class ProvisioningControllerTest {
         mockMvc
             .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))
             .andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.error.code").value(501))
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(501))
+            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
     }
 
     @Test
@@ -128,6 +137,41 @@ class ProvisioningControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody),
             ).andExpect(status().isNotImplemented)
-            .andExpect(jsonPath("$.error.code").value(501))
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(501))
+            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
+    }
+
+    @Test
+    fun malformedJsonIsBadRequest() = assertBadRequest("{not json")
+
+    @Test
+    fun emptyBodyIsBadRequest() = assertBadRequest("")
+
+    @Test
+    fun repositoryWithoutUrlIsBadRequest() = assertBadRequest("""{"repositories": [{"useExisting": true}]}""")
+
+    private fun assertBadRequest(body: String) {
+        mockMvc
+            .perform(
+                post("/rest/api/1/components/c-1/provisioning")
+                    .with(jwt())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(body),
+            ).andExpect(status().isBadRequest)
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
+    }
+
+    private fun assertConfigurationsBadRequest(vararg params: Pair<String, String>) {
+        val request = get("/rest/api/1/configurations").with(jwt())
+        params.forEach { (name, value) -> request.param(name, value) }
+        mockMvc
+            .perform(request)
+            .andExpect(status().isBadRequest)
+            .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
     }
 }
