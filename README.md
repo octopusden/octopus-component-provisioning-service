@@ -57,7 +57,7 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `component-provisioning.allowed-targets.repository-groups` | The projects or organisations (the group of a repository SSH URL as vcs-facade resolves it: the path before the repository name, which may be several segments such as `team/sub`, with a leading `scm/` ignored; compared ignoring case) provisioning may create repositories in; empty allows nothing |
 | `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared ignoring case); empty allows nothing |
 | `components-registry.url` | Base URL of the components registry (required: startup fails without it); used for the component detail call, made with the caller's token |
-| `vcs-facade.url` | Base URL of vcs-facade |
+| `vcs-facade.url` | Base URL of vcs-facade (required: startup fails without it) |
 | `artifactory.url` | Base URL of Artifactory, where the template zips are downloaded from |
 | `artifactory.token` | The token (from Vault) the service authenticates to Artifactory with |
 | `artifactory.repository` | The Artifactory repository that holds the template zips |

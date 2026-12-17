@@ -6,6 +6,13 @@ spring:
 components-registry:
   url: http://localhost:0
 
+vcs-facade:
+  url: http://localhost:0
+
+technical-account:
+  username: test-user
+  password: test-password
+
 artifactory:
   url: http://localhost:0
   repository: templates

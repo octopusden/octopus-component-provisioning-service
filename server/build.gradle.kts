@@ -60,6 +60,7 @@ dependencies {
             "octopus-external-systems-client.version",
         )}",
     )
+    implementation("org.octopusden.octopus.vcsfacade:client:${project.property("vcs-facade.version")}")
     implementation("org.apache.commons:commons-compress:${project.property("commons-compress.version")}")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
