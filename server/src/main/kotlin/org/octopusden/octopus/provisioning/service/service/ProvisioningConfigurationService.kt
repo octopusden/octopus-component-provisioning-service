@@ -64,11 +64,17 @@ class ProvisioningConfigurationService(
             extraStages = buildChain.extraStages,
         )
 
+    /** The first of [entries] whose regex matches the whole [url], or else the default entry, or null. */
+    fun findEntry(
+        url: String,
+        entries: List<RepositoryEntry>,
+    ): RepositoryEntry? = entries.find { it.urlRegex?.toRegex()?.matches(url) == true } ?: entries.find { it.urlRegex == null }
+
     private fun resolveRepository(
         url: String,
         entries: List<RepositoryEntry>,
     ): ResolvedRepository {
-        val entry = entries.find { it.urlRegex?.toRegex()?.matches(url) == true } ?: entries.find { it.urlRegex == null }
+        val entry = findEntry(url, entries)
         return ResolvedRepository(url, entry, resolveField(entry?.useExisting), entry?.template)
     }
 

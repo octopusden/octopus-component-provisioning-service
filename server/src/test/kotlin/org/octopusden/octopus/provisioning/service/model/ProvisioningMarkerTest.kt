@@ -53,4 +53,45 @@ class ProvisioningMarkerTest {
         assertNull(ProvisioningMarker.parse(""))
         assertNull(ProvisioningMarker.parse("octopus-provisioning/1 c=c-1 p=regular@3 t=g:a:1"))
     }
+
+    @Test
+    fun ofWithSelectionRecordsTheGavAndHashesBranchGavAndValues() {
+        val selection = TemplateSelection("g:a:1", params)
+        val expected = ProvisioningMarker.of("c-1", "regular", 3, "main", selection)
+        assertEquals(marker, expected)
+        assertEquals("g:a:1", expected.template)
+    }
+
+    @Test
+    fun ofWithoutSelectionIsCreatedEmpty() {
+        val empty = ProvisioningMarker.of("c-1", "regular", 3, "main", null)
+        assertNull(empty.template)
+        assertTrue(empty.format().contains(" t=- "))
+        assertEquals(ProvisioningMarker.hash("main", null, emptyMap()), empty.hash)
+    }
+
+    @Test
+    fun ofIsStableAndChangesWithBranchAndValue() {
+        val selection = TemplateSelection("g:a:1", params)
+        val first = ProvisioningMarker.of("c-1", "regular", 3, "main", selection)
+        assertEquals(first, ProvisioningMarker.of("c-1", "regular", 3, "main", selection))
+        assertNotEquals(first.hash, ProvisioningMarker.of("c-1", "regular", 3, "dev", selection).hash)
+        assertNotEquals(
+            first.hash,
+            ProvisioningMarker
+                .of(
+                    "c-1",
+                    "regular",
+                    3,
+                    "main",
+                    TemplateSelection(
+                        "g:a:1",
+                        mapOf(
+                            "A" to "1",
+                            "B" to "3",
+                        ),
+                    ),
+                ).hash,
+        )
+    }
 }

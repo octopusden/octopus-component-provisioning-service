@@ -28,6 +28,21 @@ data class ProvisioningMarker(
         private val FORMAT = Regex("$PREFIX c=(\\S+) p=(\\S+)@(\\d+) t=(\\S+) h=([0-9a-f]{$HASH_LENGTH})")
         private val mapper = ObjectMapper()
 
+        /** The marker expected now for a repository on [branch] filled from [selection], or created empty without one. */
+        fun of(
+            componentId: String,
+            configurationId: String,
+            configurationVersion: Int,
+            branch: String,
+            selection: TemplateSelection?,
+        ) = ProvisioningMarker(
+            componentId = componentId,
+            configurationId = configurationId,
+            configurationVersion = configurationVersion,
+            template = selection?.gav,
+            hash = hash(branch, selection?.gav, selection?.values.orEmpty()),
+        )
+
         /** The marker in [text], or null when [text] is not in the form [format] writes. */
         fun parse(text: String): ProvisioningMarker? {
             val groups = FORMAT.matchEntire(text)?.groupValues ?: return null
