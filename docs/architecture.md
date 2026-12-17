@@ -13,7 +13,7 @@ flowchart TD
     server --> registry["components registry"]
     server -.-> vcs["vcs-facade (later)"]
     server -.-> automation["build chain automation service (later)"]
-    server -.-> maven["Maven repository: template zips (later)"]
+    server --> artifactory["Artifactory: template zips"]
 ```
 
 An arrow means "depends on". Dashed parts do not exist yet.
@@ -87,7 +87,7 @@ Provisioning itself (later, apart from the authorization, which exists) adds the
 - **Coordinator**: runs the steps in order, repositories first, then the build chain; stops on a conflict and never rolls a step back. A caller retries by repeating the request.
 - **Status Reader**: reads the state of each created resource and interprets the marker the service left on it.
 
-They call, with the caller's token, the components registry; with a technical account (HTTP Basic auth through the gateway, which turns it into a Bearer token), vcs-facade and the build chain automation service; and the Maven repository for the template zips.
+They call, with the caller's token, the components registry; with a technical account (HTTP Basic auth through the gateway, which turns it into a Bearer token), vcs-facade and the build chain automation service; and, with a bearer token, Artifactory for the template zips.
 
 ## Inside the server
 
@@ -99,12 +99,12 @@ org.octopusden.octopus.provisioning.service
 ├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningAuthorizer,
 │                    TemplateFiller (fills a template zip)
 │                    (ProvisioningService is declared but not built yet; ExceptionInfoHandler answers 501)
-├── client/          calls to other services: ComponentsRegistryClient
+├── client/          calls to other services: ComponentsRegistryClient, ArtifactoryTemplateClient
 │   └── dto/         the registry's response types: ComponentDetail, ComponentConfiguration, VcsEntry, ComponentOrigin, ComponentOriginType
 ├── security/        the caller's permissions, on octopus-security-common: ProvisioningPermissionEvaluator
 ├── model/           plain domain value types: ProvisioningMarker
 ├── exception/       the failure the API reports with an HTTP status and error code: ProvisioningException
-└── configuration/   properties and wiring: ComponentProvisioningProperties, WebSecurityConfig
+└── configuration/   properties and wiring: ComponentProvisioningProperties, ArtifactoryProperties, WebSecurityConfig
 ```
 
 | Package | May use | Never uses |

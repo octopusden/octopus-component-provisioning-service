@@ -5,3 +5,8 @@ spring:
 
 components-registry:
   url: http://localhost:0
+
+artifactory:
+  url: http://localhost:0
+  repository: templates
+  token: test-token

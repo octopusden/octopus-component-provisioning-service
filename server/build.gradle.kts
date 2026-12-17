@@ -55,6 +55,11 @@ dependencies {
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:${project.property("springdoc.version")}")
     implementation("org.octopusden.octopus-cloud-commons:octopus-security-common:${project.property("octopus-cloud-commons.version")}")
 
+    implementation(
+        "org.octopusden.octopus.octopus-external-systems-clients:artifactory-client:${project.property(
+            "octopus-external-systems-client.version",
+        )}",
+    )
     implementation("org.apache.commons:commons-compress:${project.property("commons-compress.version")}")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
