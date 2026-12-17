@@ -99,7 +99,7 @@ org.octopusden.octopus.provisioning.service
 ├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningAuthorizer
 │                    (declared but not built yet; ExceptionInfoHandler answers 501)
 ├── client/          calls to other services: ComponentsRegistryClient
-│   └── dto/         the registry's response types: ComponentDetail, ComponentOrigin, ComponentOriginType
+│   └── dto/         the registry's response types: ComponentDetail, ComponentConfiguration, VcsEntry, ComponentOrigin, ComponentOriginType
 ├── security/        the caller's permissions, on octopus-security-common: ProvisioningPermissionEvaluator
 ├── model/           plain domain value types: ProvisioningMarker
 ├── exception/       the failure the API reports with an HTTP status and error code: ProvisioningException
