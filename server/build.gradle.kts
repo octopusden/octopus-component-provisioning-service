@@ -55,6 +55,8 @@ dependencies {
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:${project.property("springdoc.version")}")
     implementation("org.octopusden.octopus-cloud-commons:octopus-security-common:${project.property("octopus-cloud-commons.version")}")
 
+    implementation("org.apache.commons:commons-compress:${project.property("commons-compress.version")}")
+
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
