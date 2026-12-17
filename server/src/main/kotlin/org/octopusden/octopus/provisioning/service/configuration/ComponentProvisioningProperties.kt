@@ -2,6 +2,8 @@ package org.octopusden.octopus.provisioning.service.configuration
 
 import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
+import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateRef
+import org.octopusden.octopus.provisioning.service.model.ProvisioningMarker
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 /**
@@ -26,7 +28,7 @@ data class ComponentProvisioningProperties(
     val allowedTargets: AllowedTargets = AllowedTargets(),
 ) {
     init {
-        val problems = originProblems() + configurations.flatMap { it.repositoryProblems() }
+        val problems = originProblems() + configurations.flatMap { it.repositoryProblems() + it.markerProblems() }
         require(problems.isEmpty()) { "Invalid provisioning catalogue:\n" + problems.joinToString("\n") }
     }
 
@@ -69,5 +71,29 @@ data class ComponentProvisioningProperties(
             }
         }
         return problems
+    }
+
+    /** The longest marker the configuration can produce must fit the marker limit. */
+    private fun ProvisioningConfiguration.markerProblems(): List<String> {
+        val templates = repositories.flatMap { entry -> entry.template?.gavs() ?: listOf(null) }
+        val longest =
+            templates.maxOfOrNull { template ->
+                ProvisioningMarker(
+                    COMPONENT_ID_PLACEHOLDER,
+                    id,
+                    version,
+                    template,
+                    "0".repeat(ProvisioningMarker.HASH_LENGTH),
+                ).format().length
+            } ?: return emptyList()
+        if (longest <= ProvisioningMarker.MAX_LENGTH) return emptyList()
+        return listOf("Configuration '$id': the longest marker is $longest characters, the limit is ${ProvisioningMarker.MAX_LENGTH}")
+    }
+
+    private fun TemplateRef.gavs(): List<String> = listOfNotNull(gav) + byLabel.orEmpty().values.map { it.gav }
+
+    private companion object {
+        /** As long as a UUID, the longest component id. */
+        const val COMPONENT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
     }
 }

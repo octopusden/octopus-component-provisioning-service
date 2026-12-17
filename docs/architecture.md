@@ -101,6 +101,7 @@ org.octopusden.octopus.provisioning.service
 ├── client/          calls to other services: ComponentsRegistryClient
 │   └── dto/         the registry's response types: ComponentDetail, ComponentOrigin, ComponentOriginType
 ├── security/        the caller's permissions, on octopus-security-common: ProvisioningPermissionEvaluator
+├── model/           plain domain value types: ProvisioningMarker
 ├── exception/       the failure the API reports with an HTTP status and error code: ProvisioningException
 └── configuration/   properties and wiring: ComponentProvisioningProperties, WebSecurityConfig
 ```
@@ -108,13 +109,14 @@ org.octopusden.octopus.provisioning.service
 | Package | May use | Never uses |
 | --- | --- | --- |
 | `controller` | `service`, `exception`; only `common` types in and out | `configuration` |
-| `service` | `configuration` (the catalogue properties), `client`, `security`, `exception` | `controller` |
+| `service` | `configuration` (the catalogue properties), `client`, `security`, `model`, `exception` | `controller` |
 | `client` | `configuration` (the service URL), `exception` | `controller`, `service` |
 | `security` | only `octopus-security-common` | `controller`, `service`, `client`, `configuration` |
+| `model` | only `common` | `controller`, `service`, `client`, `configuration`, `security` |
 | `exception` | only the `common` error codes | `controller`, `service`, `client`, `configuration` |
-| `configuration` | everything, to wire it | — |
+| `configuration` | everything, to wire it (its catalogue check uses `model`) | — |
 
-Dependencies point one way: `controller → service → client → configuration`; `security` is a leaf used by `service`, and `exception` is the shared failure type, used by all of them. The `common` catalogue types double as the properties model, so the service returns them without mapping.
+Dependencies point one way: `controller → service → client → configuration`; `security` is a leaf used by `service`, `model` is a leaf used by `configuration` and `service`, and `exception` is the shared failure type, used by all of them. The `common` catalogue types double as the properties model, so the service returns them without mapping.
 
 What each part does on a request:
 

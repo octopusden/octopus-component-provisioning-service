@@ -13,6 +13,7 @@ import org.octopusden.octopus.provisioning.common.dto.configuration.RepositoryEn
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateRef
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateSpec
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateValue
+import org.octopusden.octopus.provisioning.service.model.ProvisioningMarker
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
@@ -278,5 +279,36 @@ class ComponentProvisioningPropertiesTest {
             val messages = generateSequence(failure) { it.cause }.mapNotNull { it.message }.joinToString("\n")
             assertTrue(messages.contains("componentTitle"), messages)
         }
+    }
+
+    /** A configuration whose longest marker, with the template built from a GAV, is [length] characters long. */
+    private fun configurationWithMarkerLength(
+        length: Int,
+        template: (String) -> TemplateRef,
+    ): ProvisioningConfiguration {
+        val shortest = ProvisioningMarker("0".repeat(36), "a", 1, "g:a:1", "0".repeat(ProvisioningMarker.HASH_LENGTH)).format().length
+        val gav = "g:a:1" + "1".repeat(length - shortest)
+        return configuration("a", repositories = listOf(RepositoryEntry(template = template(gav))))
+    }
+
+    @Test
+    fun markerOfExactlyTheLimitIsAccepted() {
+        val configuration = configurationWithMarkerLength(ProvisioningMarker.MAX_LENGTH) { TemplateRef(gav = it) }
+        assertEquals(1, ComponentProvisioningProperties(listOf(configuration)).configurations.size)
+    }
+
+    @Test
+    fun markerOneCharacterOverTheLimitIsRefused() {
+        val configuration = configurationWithMarkerLength(ProvisioningMarker.MAX_LENGTH + 1) { TemplateRef(gav = it) }
+        assertSingleProblem("Configuration 'a': the longest marker is ${ProvisioningMarker.MAX_LENGTH + 1} characters", configuration)
+    }
+
+    @Test
+    fun longGavUnderByLabelIsCounted() {
+        val configuration =
+            configurationWithMarkerLength(ProvisioningMarker.MAX_LENGTH + 1) {
+                TemplateRef(byLabel = mapOf("short" to spec, "long" to TemplateSpec(it)))
+            }
+        assertSingleProblem("the limit is ${ProvisioningMarker.MAX_LENGTH}", configuration)
     }
 }
