@@ -99,7 +99,8 @@ org.octopusden.octopus.provisioning.service
 ├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningAuthorizer,
 │                    TemplateFiller (fills a template zip), RepositoryTargets (which repositories and what each
 │                    should be), TemplateSelector (picks the template and its values), RepositoryInspector (classifies
-│                    a repository from vcs-facade's state, read-only)
+│                    a repository from vcs-facade's state, read-only), RepositoryProvisioner (creates one repository and pushes
+│                    the filled template)
 │                    (ProvisioningService is declared but not built yet; ExceptionInfoHandler answers 501)
 ├── client/          calls to other services: ComponentsRegistryClient, ArtifactoryTemplateClient, VcsFacadeRepositoryClient
 │   └── dto/         the registry's response types: ComponentDetail, ComponentConfiguration, VcsEntry, ComponentOrigin, ComponentOriginType

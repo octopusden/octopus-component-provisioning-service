@@ -126,7 +126,7 @@ A fixed template has the same block without `byLabel`: `template: { gav: "…", 
   listed labels must be on the component, otherwise the request is refused with 422. If the repository was created but
   is not finished, and the component's labels now name a different template than the one recorded on the repository,
   that is a conflict; the template is never switched. For a finished repository the labels are not read.
-- **A missing zip** in Artifactory answers 502.
+- **A missing zip** in Artifactory answers 502, and so does a template zip that cannot be read.
 
 #### What is recorded on the repository
 
@@ -141,7 +141,8 @@ octopus-provisioning/1 c=<component id> p=<configuration id>@<version> t=<templa
 anything it was given has changed. The marker is the reference from then on, not the registry:
 
 - a repository with the marker and commits is **done**, and later changes in the registry are ignored;
-- a repository with the marker but no commits is **unfinished**: a request repeats the creation, unless the branch,
+- a repository created without a template is **done** as soon as it has the marker: there is nothing to push;
+- a repository with the marker but no commits, created from a template, is **unfinished**: a request repeats the creation, unless the branch,
   the template or a parameter value now differs from what the marker records, which is a conflict and nothing is pushed;
 - a repository with another description, or none, was not created for this component: the answer is 409 with the
   root commit's marker in the detail, and nothing is written. The caller may choose `useExisting` for it.

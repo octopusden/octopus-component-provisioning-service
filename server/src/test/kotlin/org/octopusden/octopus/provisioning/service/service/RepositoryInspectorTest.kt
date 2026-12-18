@@ -101,6 +101,21 @@ class RepositoryInspectorTest {
     }
 
     @Test
+    fun emptyRepositoryWithoutTemplateIsDoneWithoutComparing() {
+        present(marker(selection = null, branch = "old"), defaultBranch = "master")
+        val selector = mock(TemplateSelector::class.java)
+        val result = RepositoryInspector(vcs, selector).inspect(target(), component, configuration)
+        assertEquals(ProvisioningState.DONE, result.state)
+        verifyNoInteractions(selector)
+    }
+
+    @Test
+    fun emptyRepositoryWithRecordedTemplateIsStillComparedOnTheBranch() {
+        unfinished(marker(), defaultBranch = "master")
+        assertEquals(ProvisioningState.CONFLICT, inspect().state)
+    }
+
+    @Test
     fun noDescriptionIsConflictNamingTheRootCommitMarker() {
         present(null, hasCommits = true, rootCommitMarker = "root-x")
         val result = inspect()

@@ -4,6 +4,7 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 import org.apache.commons.compress.archivers.zip.ZipFile
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
+import org.springframework.stereotype.Service
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -11,6 +12,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
 /** Fills the `${NAME}` placeholders of a template zip. */
+@Service
 class TemplateFiller {
     /**
      * Returns [zip] with every `${NAME}` replaced by `values[NAME]`, in the entries that are strict UTF-8 text.

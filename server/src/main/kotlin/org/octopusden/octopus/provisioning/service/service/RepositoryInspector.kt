@@ -28,7 +28,8 @@ class RepositoryInspector(
      * - Present without our marker for [component]: `CONFLICT`.
      * - Our marker and commits: `DONE` when the root commit marker equals the description, else `CONFLICT`.
      *   Nothing else is compared, so a finished repository stays `DONE` when the configuration changes.
-     * - Our marker and no commits: `CONFLICT` when the default branch, the template or the inputs differ from the
+     * - Our marker, no commits and no template recorded: `DONE`, there is nothing to push. Nothing is compared.
+     * - Our marker, no commits and a template recorded: `CONFLICT` when the default branch, the template or the inputs differ from the
      *   current ones, else `IN_PROGRESS` with the recorded description. The configuration id and version are not compared.
      *
      * @throws ProvisioningException with [ErrorCode.INVALID_REQUEST] when the template cannot be selected for
@@ -70,6 +71,7 @@ class RepositoryInspector(
                 )
             }
         }
+        if (parsed.template == null) return RepositoryInspection(ProvisioningState.DONE)
         if (state.defaultBranch != null && state.defaultBranch != target.branch) {
             return conflict("The default branch of the repository is ${state.defaultBranch}, expected ${target.branch}")
         }
