@@ -11,7 +11,6 @@ import org.springframework.context.annotation.Configuration
 class ClientUrlPropertiesTest {
     @Configuration
     @EnableConfigurationProperties(
-        VcsFacadeProperties::class,
         TeamcityAutomationServiceProperties::class,
         ComponentsRegistryProperties::class,
     )
@@ -23,9 +22,8 @@ class ClientUrlPropertiesTest {
             .withPropertyValues("components-registry.url=https://registry.example.com")
 
     @Test
-    fun optionalUrlsAreNullByDefault() {
+    fun automationUrlIsNullByDefault() {
         runner.run { context ->
-            assertNull(context.getBean(VcsFacadeProperties::class.java).url)
             assertNull(context.getBean(TeamcityAutomationServiceProperties::class.java).url)
         }
     }
@@ -41,11 +39,9 @@ class ClientUrlPropertiesTest {
     fun bindsFromTopLevelKeys() {
         runner
             .withPropertyValues(
-                "vcs-facade.url=https://vcs-facade.example.com",
                 "teamcity-automation-service.url=https://automation.example.com",
                 "components-registry.url=https://registry.example.com",
             ).run { context ->
-                assertEquals("https://vcs-facade.example.com", context.getBean(VcsFacadeProperties::class.java).url)
                 assertEquals(
                     "https://automation.example.com",
                     context.getBean(TeamcityAutomationServiceProperties::class.java).url,

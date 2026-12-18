@@ -8,6 +8,8 @@ import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningR
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningStatus
 import org.octopusden.octopus.provisioning.service.service.ProvisioningService
 import org.springframework.http.MediaType
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -26,11 +28,12 @@ class ProvisioningController(
     @Operation(summary = "The state of each repository and of the build chain of the component")
     @ApiResponse(responseCode = "200", description = "The provisioning status")
     @ApiResponse(responseCode = "404", description = "Unknown component")
-    @ApiResponse(responseCode = "501", description = "Not implemented yet")
+    @ApiResponse(responseCode = "422", description = "No configuration for the origin of the component, or the component has no origin")
     fun getStatus(
         @Parameter(description = "The component's id in the components registry")
         @PathVariable id: String,
-    ): ProvisioningStatus = service.getStatus(id)
+        @AuthenticationPrincipal jwt: Jwt,
+    ): ProvisioningStatus = service.getStatus(id, jwt.tokenValue)
 
     @PostMapping
     @Operation(
@@ -40,17 +43,17 @@ class ProvisioningController(
     @ApiResponse(responseCode = "200", description = "The provisioning status after the request")
     @ApiResponse(responseCode = "403", description = "A failed authorization check")
     @ApiResponse(responseCode = "404", description = "Unknown component")
-    @ApiResponse(responseCode = "409", description = "A resource exists but was not created for this component")
+    @ApiResponse(responseCode = "409", description = "A repository exists but was not created for this component, or conflicts with it")
     @ApiResponse(
         responseCode = "422",
-        description = "A component the configuration cannot serve: no configuration for the origin, a missing template " +
-            "parameter, an open field without a value, or a fixed field given a different value",
+        description = "No configuration for the origin, a label that does not pick exactly one template entry, an empty " +
+            "template value, a repository without a branch or with several branches, or a fixed field given a different value",
     )
-    @ApiResponse(responseCode = "501", description = "Not implemented yet")
-    @ApiResponse(responseCode = "502", description = "A template zip that is needed is missing")
+    @ApiResponse(responseCode = "502", description = "A template zip is missing or unreadable, or vcs-facade failed")
     fun provision(
         @Parameter(description = "The component's id in the components registry")
         @PathVariable id: String,
         @RequestBody request: ProvisioningRequest,
-    ): ProvisioningStatus = service.provision(id, request)
+        @AuthenticationPrincipal jwt: Jwt,
+    ): ProvisioningStatus = service.provision(id, jwt.tokenValue, request)
 }

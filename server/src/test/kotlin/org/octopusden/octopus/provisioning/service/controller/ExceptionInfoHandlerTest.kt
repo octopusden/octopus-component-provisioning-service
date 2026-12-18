@@ -51,7 +51,7 @@ class ExceptionInfoHandlerTest {
 
     @Test
     fun unexpectedExceptionIsAGenericProblem() {
-        `when`(service.getStatus("c-1")).thenThrow(IllegalStateException("secret upstream detail"))
+        `when`(service.getStatus("c-1", "token")).thenThrow(IllegalStateException("secret upstream detail"))
 
         mockMvc
             .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))
@@ -66,7 +66,7 @@ class ExceptionInfoHandlerTest {
 
     @Test
     fun provisioningExceptionKeepsItsStatusAndCode() {
-        `when`(service.getStatus("c-1"))
+        `when`(service.getStatus("c-1", "token"))
             .thenThrow(ProvisioningException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.CONFIGURATION_NOT_FOUND, "no configuration"))
 
         mockMvc
@@ -90,7 +90,7 @@ class ExceptionInfoHandlerTest {
 
     @Test
     fun accessDeniedIsLeftToSpringSecurity() {
-        `when`(service.getStatus("c-1")).thenThrow(AccessDeniedException("no"))
+        `when`(service.getStatus("c-1", "token")).thenThrow(AccessDeniedException("no"))
 
         mockMvc
             .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))
@@ -99,7 +99,7 @@ class ExceptionInfoHandlerTest {
 
     @Test
     fun authenticationExceptionIsLeftToSpringSecurity() {
-        `when`(service.getStatus("c-1")).thenThrow(BadCredentialsException("no"))
+        `when`(service.getStatus("c-1", "token")).thenThrow(BadCredentialsException("no"))
 
         mockMvc
             .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))

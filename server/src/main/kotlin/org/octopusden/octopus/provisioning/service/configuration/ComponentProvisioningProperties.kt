@@ -2,6 +2,8 @@ package org.octopusden.octopus.provisioning.service.configuration
 
 import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
+import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateRef
+import org.octopusden.octopus.provisioning.service.model.ProvisioningMarker
 import org.springframework.boot.context.properties.ConfigurationProperties
 
 /**
@@ -26,7 +28,7 @@ data class ComponentProvisioningProperties(
     val allowedTargets: AllowedTargets = AllowedTargets(),
 ) {
     init {
-        val problems = originProblems() + configurations.flatMap { it.repositoryProblems() }
+        val problems = originProblems() + configurations.flatMap { it.identityProblems() + it.repositoryProblems() + it.markerProblems() }
         require(problems.isEmpty()) { "Invalid provisioning catalogue:\n" + problems.joinToString("\n") }
     }
 
@@ -53,6 +55,13 @@ data class ComponentProvisioningProperties(
             else -> null
         }
 
+    /** The id and version end up in the marker, which must be readable back. */
+    private fun ProvisioningConfiguration.identityProblems(): List<String> =
+        listOfNotNull(
+            "Configuration '$id': id must not be blank or contain whitespace".takeIf { id.isBlank() || id.any(Char::isWhitespace) },
+            "Configuration '$id': version must be 0 or more".takeIf { version < 0 },
+        )
+
     private fun ProvisioningConfiguration.repositoryProblems(): List<String> {
         val problems = mutableListOf<String>()
         val seen = mutableSetOf<String?>()
@@ -63,10 +72,35 @@ data class ComponentProvisioningProperties(
             } else if (!seen.add(entry.urlRegex)) {
                 problems += "Configuration '$id': repository entry ${entry.urlRegex} repeats an earlier urlRegex and never matches"
             }
+            entry.template?.let { problems += it.problems("Configuration '$id': repository entry ${entry.urlRegex ?: "(default)"}") }
             entry.urlRegex?.let { regex ->
                 runCatching { Regex(regex) }.onFailure { problems += "Configuration '$id': urlRegex '$regex' is not a valid regex" }
             }
         }
         return problems
+    }
+
+    /** The longest marker the configuration can produce, with or without a template, must fit the marker limit. */
+    private fun ProvisioningConfiguration.markerProblems(): List<String> {
+        val templates = listOf<String?>(null) + repositories.flatMap { it.template?.gavs().orEmpty() }
+        val longest =
+            templates.maxOf { template ->
+                ProvisioningMarker(
+                    COMPONENT_ID_PLACEHOLDER,
+                    id,
+                    version,
+                    template,
+                    "0".repeat(ProvisioningMarker.HASH_LENGTH),
+                ).format().length
+            }
+        if (longest <= ProvisioningMarker.MAX_LENGTH) return emptyList()
+        return listOf("Configuration '$id': the longest marker is $longest characters, the limit is ${ProvisioningMarker.MAX_LENGTH}")
+    }
+
+    private fun TemplateRef.gavs(): List<String> = listOfNotNull(gav) + byLabel.orEmpty().values.map { it.gav }
+
+    private companion object {
+        /** As long as a UUID, the longest component id. */
+        const val COMPONENT_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000"
     }
 }

@@ -1,6 +1,6 @@
 # Architecture
 
-The component provisioning service serves the provisioning-configuration catalogue: for each kind of component, which repository templates, build chain options and extra stages it gets when it is provisioned. Later it will also carry out the provisioning. This page says which module owns what and how a request flows. Class-level detail is left to the code.
+The component provisioning service serves the provisioning-configuration catalogue: for each kind of component, which repository templates, build chain options and extra stages it gets when it is provisioned. It also provisions the repositories of a component and reports their state; the build chain is not built yet and reports `not-started`. This page says which module owns what and how a request flows. Class-level detail is left to the code.
 
 ## Modules
 
@@ -11,9 +11,9 @@ flowchart TD
     ft["ft (later)"] -.-> client
     server --> common
     server --> registry["components registry"]
-    server -.-> vcs["vcs-facade (later)"]
+    server --> vcs["vcs-facade"]
     server -.-> automation["build chain automation service (later)"]
-    server -.-> maven["Maven repository: template zips (later)"]
+    server --> artifactory["Artifactory: template zips"]
 ```
 
 An arrow means "depends on". Dashed parts do not exist yet.
@@ -42,7 +42,7 @@ The types sit in `org.octopusden.octopus.provisioning.common.dto`, in sub-packag
 
 | Package | For |
 | --- | --- |
-| `dto.configuration` | The catalogue: `ProvisioningConfiguration` and its parts (`Origin`, `RepositoryEntry`, `TemplateRef`, `BuildChain`, `ExtraStage`) |
+| `dto.configuration` | The catalogue: `ProvisioningConfiguration` and its parts (`Origin`, `RepositoryEntry`, `TemplateRef`, `TemplateSpec`, `TemplateValue`, `BuildChain`, `ExtraStage`) |
 | `dto.resolved` | The answer to "which configuration serves this origin": `ResolvedConfiguration`, with each field marked fixed or open |
 | `dto.provisioning` | Provisioning: the request a caller sends (`ProvisioningRequest`) and the status it gets back (`ProvisioningStatus`, `ProvisioningState`) |
 | `dto.error` | `ErrorCode`, the codes clients branch on |
@@ -55,8 +55,8 @@ The service declares these endpoints:
 | --- | --- |
 | `GET /rest/api/1/configurations` | The catalogue, as configured |
 | `GET /rest/api/1/configurations?profile=…` or `?componentTemplate=…[&componentTemplateVersion=…]`, with `url=…` repeatable | The `ResolvedConfiguration` for that origin: each field fixed or open, and the repository entry that matched each URL: the first whose `urlRegex` matches the whole URL, else the default entry. Reads the catalogue only. Answers 400 for a parameter combination that is not allowed, and 422 when the origin has no configuration |
-| `GET /rest/api/1/components/{id}/provisioning` | The `ProvisioningStatus`. **501 until implemented** |
-| `POST /rest/api/1/components/{id}/provisioning` | Provisions, or continues after a failure, from a `ProvisioningRequest`; safe to repeat. **501 until implemented** |
+| `GET /rest/api/1/components/{id}/provisioning` | The `ProvisioningStatus`: the state of each repository, read from the markers on them, and the build chain (`not-started`). Open to any authenticated user and read-only. Answers 404 for an unknown component and 422 when the component has no origin or its origin has no configuration; a repository whose template cannot be selected is `unknown`, and a conflict is shown as `conflict`, not 409 |
+| `POST /rest/api/1/components/{id}/provisioning` | Provisions the repositories, or continues after a failure, from a `ProvisioningRequest`; safe to repeat. Answers 409 when a repository conflicts and 502 when one cannot be read or prepared, and then writes nothing; the build chain is not built yet and reports `not-started` |
 
 `{id}` is the component's id in the components registry. One handler serves `GET .../configurations`: with `profile` or `componentTemplate` it resolves the origin, otherwise it returns the catalogue. An origin with no configuration answers 422, not 404.
 
@@ -69,25 +69,30 @@ caller ── GET /rest/api/1/configurations ──► security library: valid t
 
 caller ── /rest/api/1/components/{id}/provisioning ──► security library ──► ProvisioningController
                                                                               └─► ProvisioningService
-                                                                                    (throws ProvisioningException → 501)
+                                                                                    (GET: ComponentsRegistryClient with the caller's token → configuration
+                                                                                     → RepositoryTargets → RepositoryInspector, read-only)
+                                                                                    (POST: ProvisioningAuthorizer → configuration
+                                                                                     → RequestFieldChecker → RepositoryTargets
+                                                                                     → RepositoryInspector, all read-only
+                                                                                     → RepositoryProvisioner: prepare all, then create)
 ```
 
-Every endpoint except the actuator and the Swagger UI needs a valid Keycloak token. The shared security library checks it before the controller runs. Any authenticated user may read the catalogue.
+Every endpoint except the actuator and the Swagger UI needs a valid Keycloak token. The shared security library checks it before the controller runs. Any authenticated user may read the catalogue and the provisioning status.
 
 Only `common` types cross the wire, in both directions.
 
 Errors are Spring `ProblemDetail` (`application/problem+json`, `type` `about:blank`) with an `errorCode` member, built in one `@RestControllerAdvice`, `ExceptionInfoHandler`.
 
-Provisioning itself (later, apart from the authorization, which exists) adds these parts behind a provisioning API:
+Provisioning adds these parts behind a provisioning API. Built: the authorization, the configuration selector, the repository targets, inspector and provisioner, and the status reader. Still later: the build chain initializer and the coordinator for the build chain.
 
-- **Authorization** (`ProvisioningAuthorizer`, built): before anything is created, checks that the caller holds the `PROVISION_COMPONENTS` permission, that the components registry says they may edit the component, and that every repository (and the build chain parent project, if given) is in an allowed group from `component-provisioning.allowed-targets`. Any failed check answers 403 with `FORBIDDEN`.
-- **Configuration Selector**: picks the provisioning configuration by the component's origin, or by an explicit id for a component without one.
-- **Repository Initializer**: for a repository that still needs it, downloads the template zip, fills it in and asks vcs-facade to create the repository.
-- **Build Chain Initializer**: builds the request for the build chain automation service and calls it.
-- **Coordinator**: runs the steps in order, repositories first, then the build chain; stops on a conflict and never rolls a step back. A caller retries by repeating the request.
-- **Status Reader**: reads the state of each created resource and interprets the marker the service left on it.
+- **Authorization** (`ProvisioningAuthorizer`, built): before anything else, checks that the caller holds the `PROVISION_COMPONENTS` permission, that the components registry says they may edit the component, and that every repository of the component (read from the registry once it is fetched) and the build chain parent project, if given, are in an allowed group from `component-provisioning.allowed-targets`. Any failed check answers 403 with `FORBIDDEN`.
+- **Configuration Selector** (`ProvisioningConfigurationService`, built): picks the provisioning configuration by the component's origin, or by an explicit id for a component without one.
+- **Repository Initializer** (`RepositoryTargets`, `RepositoryInspector`, `RepositoryProvisioner`, built): for a repository that still needs it, downloads the template zip, fills it in and asks vcs-facade to create the repository.
+- **Build Chain Initializer** (later): builds the request for the build chain automation service and calls it.
+- **Coordinator** (`ProvisioningService`: repositories built, the build chain later): runs the steps in order, repositories first, then the build chain; stops on a conflict and never rolls a step back. A caller retries by repeating the request.
+- **Status Reader** (`ProvisioningService.getStatus` with `RepositoryInspector`, built for repositories): reads the state of each created resource and interprets the marker the service left on it.
 
-They call, with the caller's token, the components registry; with a technical account (HTTP Basic auth through the gateway, which turns it into a Bearer token), vcs-facade and the build chain automation service; and the Maven repository for the template zips.
+They call, with the caller's token, the components registry; with a technical account (HTTP Basic auth through the gateway, which turns it into a Bearer token), vcs-facade (through `VcsFacadeRepositoryClient`, which turns its answers into `ProvisioningException`s) and, later, the build chain automation service; and, with a bearer token, Artifactory for the template zips.
 
 ## Inside the server
 
@@ -97,23 +102,29 @@ The server's packages are grouped by role, so a new piece has one obvious place:
 org.octopusden.octopus.provisioning.service
 ├── controller/      HTTP only: ProvisioningConfigurationController, ProvisioningController, advice/ExceptionInfoHandler
 ├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningAuthorizer,
-│                    ProvisioningPermissionEvaluator (the caller's permissions)
-│                    (declared but not built yet; ExceptionInfoHandler answers 501)
-├── client/          calls to other services: ComponentsRegistryClient
-│   └── dto/         the registry's response types: ComponentDetail, ComponentOrigin, ComponentOriginType
+│                    RequestFieldChecker (a fixed field given a different value is a 422), TemplateFiller (fills a template zip), RepositoryTargets (which repositories and what each
+│                    should be), TemplateSelector (picks the template and its values), RepositoryInspector (classifies
+│                    a repository from vcs-facade's state, read-only), RepositoryProvisioner (prepares the filled template of a repository, then creates it)
+├── client/          calls to other services: ComponentsRegistryClient, ArtifactoryTemplateClient, VcsFacadeRepositoryClient
+│   └── dto/         the registry's response types: ComponentDetail, ComponentConfiguration, VcsEntry, ComponentOrigin, ComponentOriginType
+├── security/        the caller's permissions, on octopus-security-common: ProvisioningPermissionEvaluator
+├── model/           plain domain value types: ProvisioningMarker, RepositoryTarget, TemplateSelection, RepositoryInspection
 ├── exception/       the failure the API reports with an HTTP status and error code: ProvisioningException
-└── configuration/   properties and wiring: ComponentProvisioningProperties, WebSecurityConfig
+└── configuration/   properties and wiring: ComponentProvisioningProperties, ArtifactoryProperties, VcsFacadeProperties,
+                     TechnicalAccountProperties, WebSecurityConfig
 ```
 
 | Package | May use | Never uses |
 | --- | --- | --- |
 | `controller` | `service`, `exception`; only `common` types in and out | `configuration` |
-| `service` | `configuration` (the catalogue properties), `client`, `exception` | `controller` |
+| `service` | `configuration` (the catalogue properties), `client`, `security`, `model`, `exception` | `controller` |
 | `client` | `configuration` (the service URL), `exception` | `controller`, `service` |
+| `security` | only `octopus-security-common` | `controller`, `service`, `client`, `configuration` |
+| `model` | only `common` | `controller`, `service`, `client`, `configuration`, `security` |
 | `exception` | only the `common` error codes | `controller`, `service`, `client`, `configuration` |
-| `configuration` | everything, to wire it | — |
+| `configuration` | everything, to wire it (its catalogue check uses `model`) | — |
 
-Dependencies point one way: `controller → service → client → configuration`; `exception` is the shared failure type, used by all of them. The `common` catalogue types double as the properties model, so the service returns them without mapping.
+Dependencies point one way: `controller → service → client → configuration`; `security` is a leaf used by `service`, `model` is a leaf used by `configuration` and `service`, and `exception` is the shared failure type, used by all of them. The `common` catalogue types double as the properties model, so the service returns them without mapping.
 
 What each part does on a request:
 
@@ -124,5 +135,5 @@ What each part does on a request:
 ## Boundaries
 
 - **The catalogue is per-environment configuration.** It is validated at startup (an invalid catalogue stops the application); adding a kind of component is a configuration change, not a code change.
-- **There is no database.** Later, the state of a provisioning is read from markers on the resources the service created.
+- **There is no database.** The state of a provisioning is read from markers on the resources the service created.
 - **The service never talks to the VCS or the build server directly.** It goes through vcs-facade and the build chain automation service, so their rules stay in one place each.
