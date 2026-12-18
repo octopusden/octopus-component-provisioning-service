@@ -62,17 +62,31 @@ class RepositoryInspector(
         if (parsed == null || parsed.componentId != component.id) {
             return conflict(ErrorCode.REPOSITORY_EXISTS, "The repository was not created for this component: ${found(state)}")
         }
-        if (state.hasCommits) {
-            return if (state.rootCommitMarker == recorded) {
-                RepositoryInspection(ProvisioningState.DONE)
-            } else {
-                conflict(
-                    ErrorCode.REPOSITORY_EXISTS,
-                    "The root commit marker differs from the description (copied history, or a push by someone else " +
-                        "into an unfinished repository): ${found(state)}",
-                )
-            }
-        }
+        if (state.hasCommits) return inspectFinished(state, recorded)
+        return inspectUnfinished(parsed, recorded, state, target, component, configuration)
+    }
+
+    private fun inspectFinished(
+        state: RepositoryState,
+        recorded: String,
+    ) = if (state.rootCommitMarker == recorded) {
+        RepositoryInspection(ProvisioningState.DONE)
+    } else {
+        conflict(
+            ErrorCode.REPOSITORY_EXISTS,
+            "The root commit marker differs from the description (copied history, or a push by someone else " +
+                "into an unfinished repository): ${found(state)}",
+        )
+    }
+
+    private fun inspectUnfinished(
+        parsed: ProvisioningMarker,
+        recorded: String,
+        state: RepositoryState,
+        target: RepositoryTarget,
+        component: ComponentDetail,
+        configuration: ProvisioningConfiguration,
+    ): RepositoryInspection {
         if (parsed.template == null) return RepositoryInspection(ProvisioningState.DONE)
         if (state.defaultBranch != null && state.defaultBranch != target.branch) {
             return conflict(
