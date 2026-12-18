@@ -107,15 +107,36 @@ class ProvisioningControllerTest {
     }
 
     @Test
-    fun statusIsNotImplemented() {
-        val notImplemented = ProvisioningException(HttpStatus.NOT_IMPLEMENTED, ErrorCode.NOT_IMPLEMENTED, "Not implemented yet")
-        `when`(service.getStatus("c-1")).thenThrow(notImplemented)
+    fun statusAnswersWithTheStatus() {
+        val status =
+            ProvisioningStatus(
+                componentId = "c-1",
+                configurationId = "solution",
+                configurationVersion = 3,
+                repositories = listOf(RepositoryStatus("ssh://git@example.com/team/repo.git", ProvisioningState.CONFLICT, "foreign")),
+                buildChain = BuildChainStatus(ProvisioningState.NOT_STARTED),
+            )
+        `when`(service.getStatus("c-1", "abc")).thenReturn(status)
         mockMvc
-            .perform(get("/rest/api/1/components/c-1/provisioning").with(jwt()))
-            .andExpect(status().isNotImplemented)
+            .perform(get(provisioningUrl).with(tokenJwt("abc")))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.componentId").value("c-1"))
+            .andExpect(jsonPath("$.repositories[0].state").value("conflict"))
+            .andExpect(jsonPath("$.repositories[0].detail").value("foreign"))
+            .andExpect(jsonPath("$.buildChain.state").value("not-started"))
+        verify(service).getStatus("c-1", "abc")
+    }
+
+    @Test
+    fun statusOfAnUnknownComponentIsNotFound() {
+        `when`(service.getStatus("c-1", "abc"))
+            .thenThrow(ProvisioningException(HttpStatus.NOT_FOUND, ErrorCode.COMPONENT_NOT_FOUND, "Component 'c-1' was not found"))
+        mockMvc
+            .perform(get(provisioningUrl).with(tokenJwt("abc")))
+            .andExpect(status().isNotFound)
             .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-            .andExpect(jsonPath("$.status").value(501))
-            .andExpect(jsonPath("$.errorCode").value("NOT_IMPLEMENTED"))
+            .andExpect(jsonPath("$.status").value(404))
+            .andExpect(jsonPath("$.errorCode").value("COMPONENT_NOT_FOUND"))
     }
 
     @Test

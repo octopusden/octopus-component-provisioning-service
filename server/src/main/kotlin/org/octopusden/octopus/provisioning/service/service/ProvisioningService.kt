@@ -1,11 +1,14 @@
 package org.octopusden.octopus.provisioning.service.service
 
+import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainStatus
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningState
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningStatus
 import org.octopusden.octopus.provisioning.common.dto.provisioning.RepositoryStatus
+import org.octopusden.octopus.provisioning.service.client.ComponentsRegistryClient
+import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.octopusden.octopus.provisioning.service.model.RepositoryInspection
 import org.octopusden.octopus.provisioning.service.model.RepositoryTarget
@@ -15,16 +18,52 @@ import org.springframework.stereotype.Service
 @Service
 class ProvisioningService(
     private val authorizer: ProvisioningAuthorizer,
+    private val componentsRegistryClient: ComponentsRegistryClient,
     private val configurationService: ProvisioningConfigurationService,
     private val requestFieldChecker: RequestFieldChecker,
     private val repositoryTargets: RepositoryTargets,
     private val inspector: RepositoryInspector,
     private val provisioner: RepositoryProvisioner,
 ) {
-    /** The state of each repository and of the build chain of the component. */
-    @Suppress("UnusedParameter") // the status is read in a later step
-    fun getStatus(componentId: String): ProvisioningStatus =
-        throw ProvisioningException(HttpStatus.NOT_IMPLEMENTED, ErrorCode.NOT_IMPLEMENTED, "Not implemented yet")
+    /**
+     * The state of each repository of the component, as found on it, and of the build chain. Read-only, for any
+     * caller the components registry lets read the component: [bearerToken] is the caller's own. A `useExisting` chosen
+     * when provisioning is not remembered, so such a repository shows what is found on it. A repository whose template
+     * cannot be selected is `UNKNOWN` with the reason; the others are still reported.
+     *
+     * @throws ProvisioningException with [ErrorCode.CONFIGURATION_NOT_FOUND] when there is no configuration for the
+     * origin of the component, or without an origin
+     */
+    fun getStatus(
+        componentId: String,
+        bearerToken: String,
+    ): ProvisioningStatus {
+        val component = componentsRegistryClient.getComponent(componentId, bearerToken)
+        val configuration = configurationService.select(component.toOrigin())
+        val targets = repositoryTargets.of(component, configuration, ProvisioningRequest())
+        return ProvisioningStatus(
+            componentId = component.id,
+            configurationId = configuration.id,
+            configurationVersion = configuration.version,
+            repositories =
+                targets.map { target ->
+                    val inspection = inspectOrUnknown(target, component, configuration)
+                    RepositoryStatus(target.url, inspection.state, inspection.detail)
+                },
+            buildChain = BuildChainStatus(ProvisioningState.NOT_STARTED),
+        )
+    }
+
+    private fun inspectOrUnknown(
+        target: RepositoryTarget,
+        component: ComponentDetail,
+        configuration: ProvisioningConfiguration,
+    ) = try {
+        inspector.inspect(target, component, configuration)
+    } catch (e: ProvisioningException) {
+        if (e.errorCode != ErrorCode.INVALID_REQUEST) throw e
+        RepositoryInspection(ProvisioningState.UNKNOWN, e.message)
+    }
 
     /**
      * Creates the repositories of the component that are still missing or unfinished, using the caller's

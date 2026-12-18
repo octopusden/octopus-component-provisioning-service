@@ -19,6 +19,7 @@ import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningR
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningState
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningStatus
 import org.octopusden.octopus.provisioning.common.dto.provisioning.RepositoryStatus
+import org.octopusden.octopus.provisioning.service.client.ComponentsRegistryClient
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentConfiguration
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentOrigin
@@ -64,13 +65,22 @@ class ProvisioningServiceTest {
             authorizedParent = invocation.arguments[3] as String?
             component
         }
+    private val registry = mock(ComponentsRegistryClient::class.java)
     private val targets = mock(RepositoryTargets::class.java)
     private val inspector = mock(RepositoryInspector::class.java)
     private val provisioner = mock(RepositoryProvisioner::class.java)
     private val configurationService =
         ProvisioningConfigurationService(ComponentProvisioningProperties(configurations = listOf(configuration, selectable)))
     private val service =
-        ProvisioningService(authorizer, configurationService, RequestFieldChecker(configurationService), targets, inspector, provisioner)
+        ProvisioningService(
+            authorizer,
+            registry,
+            configurationService,
+            RequestFieldChecker(configurationService),
+            targets,
+            inspector,
+            provisioner,
+        )
 
     private fun target(url: String) = RepositoryTarget(url, "main", false, null)
 
@@ -146,6 +156,7 @@ class ProvisioningServiceTest {
         val status =
             ProvisioningService(
                 noOriginAuthorizer,
+                registry,
                 configurationService,
                 RequestFieldChecker(configurationService),
                 targets,
@@ -247,5 +258,82 @@ class ProvisioningServiceTest {
         assertTrue(status.repositories.isEmpty())
         assertEquals(ProvisioningState.NOT_STARTED, status.buildChain?.state)
         assertNothingWritten()
+    }
+
+    private fun planStatus(vararg planned: Pair<String, RepositoryInspection>) {
+        `when`(registry.getComponent("id-1", "token")).thenReturn(component)
+        plan(*planned)
+    }
+
+    private fun assertNoWriteAndNoAuthorization() {
+        verifyNoInteractions(authorizer, provisioner)
+    }
+
+    @Test
+    fun statusReadsTheComponentWithTheCallersTokenAndSelectsTheConfigurationByOrigin() {
+        planStatus(urlA to inspection(ProvisioningState.DONE))
+        val status = service.getStatus("id-1", "token")
+        assertEquals("id-1", status.componentId)
+        assertEquals("cfg", status.configurationId)
+        assertEquals(4, status.configurationVersion)
+        assertEquals(listOf(RepositoryStatus(urlA, ProvisioningState.DONE)), status.repositories)
+        assertEquals(ProvisioningState.NOT_STARTED, status.buildChain?.state)
+        verify(registry).getComponent("id-1", "token")
+        assertNoWriteAndNoAuthorization()
+    }
+
+    @Test
+    fun statusOfAComponentWithoutOriginHasNoConfiguration() {
+        `when`(registry.getComponent("id-1", "token")).thenReturn(component.copy(origin = null))
+        assertProblem(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.CONFIGURATION_NOT_FOUND) { service.getStatus("id-1", "token") }
+        verifyNoInteractions(targets, inspector)
+        assertNoWriteAndNoAuthorization()
+    }
+
+    @Test
+    fun statusReportsAnInvalidRepositoryAsUnknownAndStillReportsTheOthers() {
+        val first = inspection(ProvisioningState.DONE)
+        planStatus(urlA to first, urlB to first, urlC to first)
+        `when`(inspector.inspect(target(urlB), component, configuration))
+            .thenThrow(ProvisioningException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST, "no template"))
+        val status = service.getStatus("id-1", "token")
+        assertEquals(
+            listOf(
+                RepositoryStatus(urlA, ProvisioningState.DONE),
+                RepositoryStatus(urlB, ProvisioningState.UNKNOWN, "no template"),
+                RepositoryStatus(urlC, ProvisioningState.DONE),
+            ),
+            status.repositories,
+        )
+    }
+
+    @Test
+    fun statusLetsOtherFailuresOfTheInspectorPropagate() {
+        planStatus(urlA to inspection(ProvisioningState.DONE))
+        val failure = ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.TEMPLATE_NOT_FOUND, "missing")
+        `when`(inspector.inspect(target(urlA), component, configuration)).thenThrow(failure)
+        assertEquals(failure, assertThrows<ProvisioningException> { service.getStatus("id-1", "token") })
+    }
+
+    @Test
+    fun statusShowsConflictAndInProgressAsGiven() {
+        planStatus(
+            urlA to inspection(ProvisioningState.CONFLICT, "foreign", ErrorCode.REPOSITORY_EXISTS),
+            urlB to inspection(ProvisioningState.IN_PROGRESS, marker = "m"),
+        )
+        assertEquals(
+            listOf(
+                RepositoryStatus(urlA, ProvisioningState.CONFLICT, "foreign"),
+                RepositoryStatus(urlB, ProvisioningState.IN_PROGRESS),
+            ),
+            service.getStatus("id-1", "token").repositories,
+        )
+        assertNoWriteAndNoAuthorization()
+    }
+
+    @Test
+    fun statusOfAComponentWithoutVcsEntriesGivesAnEmptyList() {
+        planStatus()
+        assertTrue(service.getStatus("id-1", "token").repositories.isEmpty())
     }
 }

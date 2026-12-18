@@ -108,4 +108,13 @@ class RepositoryTargetsTest {
 
     @Test
     fun openUseExistingWithoutRequestIsFalse() = assertFalse(single(RepositoryEntry()).useExisting)
+
+    @Test
+    fun requestedRepositoryOutsideTheComponentIsRefused() {
+        val request = ProvisioningRequest(repositories = listOf(RepositoryRequest(other, true)))
+        val e = assertThrows(ProvisioningException::class.java) { of(component(VcsEntry(url, "main")), request = request) }
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, e.status)
+        assertEquals(ErrorCode.INVALID_REQUEST, e.errorCode)
+        assertTrue(e.message!!.contains(other))
+    }
 }

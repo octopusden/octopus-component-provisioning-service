@@ -17,14 +17,19 @@ class RepositoryTargets(
      * The repositories of [component], one per distinct VCS URL in order of first appearance, with the template and
      * `useExisting` from [configuration] and [request]. The fixed `useExisting` of an entry wins over the request.
      *
-     * @throws ProvisioningException with [ErrorCode.INVALID_REQUEST] when a URL has no branch or several branches
+     * @throws ProvisioningException with [ErrorCode.INVALID_REQUEST] when a URL has no branch or several branches, or
+     * when [request] names a repository that is not one of the component's
      */
     fun of(
         component: ComponentDetail,
         configuration: ProvisioningConfiguration,
         request: ProvisioningRequest,
-    ): List<RepositoryTarget> =
-        component.vcsEntries().groupBy { it.vcsPath }.map { (url, roots) ->
+    ): List<RepositoryTarget> {
+        val byUrl = component.vcsEntries().groupBy { it.vcsPath }
+        request.repositories.firstOrNull { it.url !in byUrl }?.let {
+            invalid("Repository ${it.url} is not one of the component's repositories in the components registry")
+        }
+        return byUrl.map { (url, roots) ->
             val branches = roots.map { it.branch }.distinct()
             if (branches.size > 1) invalid("Repository $url has several branches in the components registry: $branches")
             val branch = branches.single() ?: invalid("Repository $url has no branch in the components registry")
@@ -36,6 +41,7 @@ class RepositoryTargets(
                 template = entry?.template,
             )
         }
+    }
 
     private fun invalid(message: String): Nothing =
         throw ProvisioningException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST, message)

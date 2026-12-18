@@ -28,11 +28,12 @@ class ProvisioningController(
     @Operation(summary = "The state of each repository and of the build chain of the component")
     @ApiResponse(responseCode = "200", description = "The provisioning status")
     @ApiResponse(responseCode = "404", description = "Unknown component")
-    @ApiResponse(responseCode = "501", description = "Not implemented yet")
+    @ApiResponse(responseCode = "422", description = "No configuration for the origin of the component, or the component has no origin")
     fun getStatus(
         @Parameter(description = "The component's id in the components registry")
         @PathVariable id: String,
-    ): ProvisioningStatus = service.getStatus(id)
+        @AuthenticationPrincipal jwt: Jwt,
+    ): ProvisioningStatus = service.getStatus(id, jwt.tokenValue)
 
     @PostMapping
     @Operation(

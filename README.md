@@ -1,7 +1,8 @@
 # octopus-component-provisioning-service
 
 Serves the provisioning-configuration catalogue: for each kind of component, which repository templates,
-build chain options and extra stages it gets when it is provisioned.
+build chain options and extra stages it gets when it is provisioned. It also provisions the repositories of a
+component and reports their state. The build chain is not built yet, so it reports `not-started`.
 
 Endpoints:
 
@@ -11,11 +12,15 @@ Endpoints:
   for each URL the repository entry that matched it (the first whose `urlRegex` matches the whole URL, else the
   default entry). It reads the catalogue only. A parameter combination that is not allowed answers 400; an origin with no
   configuration answers 422.
-- `GET /rest/api/1/components/{id}/provisioning` returns the provisioning status of a component. Not
-  implemented yet: answers 501.
+- `GET /rest/api/1/components/{id}/provisioning` returns the provisioning status of a component. Any authenticated
+  user may call it. It is read-only and there is no database: the state of each repository comes from the marker on it
+  (see below), and the build chain reports `not-started`. A repository chosen as `useExisting` when provisioning is not
+  remembered, so it shows what is found on it. A component without an origin answers 422, as does an origin with no
+  configuration. A repository whose template cannot be selected is shown as `unknown`, with the reason in `detail`;
+  the other repositories are still reported. A conflict is shown as `conflict` with `detail`, not as 409.
 - `POST /rest/api/1/components/{id}/provisioning` provisions the component, or continues after a failure; it is
   safe to repeat. It authorises the caller, selects the configuration, checks that no fixed field is given a
-  different value, and reads every repository. It writes only if none conflicts or cannot be read: it then creates
+  different value, that every repository in the request is one of the component's, and reads every repository. It writes only if none conflicts or cannot be read: it then creates
   the missing or unfinished repositories. It builds nothing else yet, so the build chain reports `not-started`.
 
 `{id}` is the component's id in the components registry. Every endpoint except
