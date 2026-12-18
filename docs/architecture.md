@@ -98,12 +98,13 @@ org.octopusden.octopus.provisioning.service
 ├── controller/      HTTP only: ProvisioningConfigurationController, ProvisioningController, advice/ExceptionInfoHandler
 ├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningAuthorizer,
 │                    TemplateFiller (fills a template zip), RepositoryTargets (which repositories and what each
-│                    should be), TemplateSelector (picks the template and its values)
+│                    should be), TemplateSelector (picks the template and its values), RepositoryInspector (classifies
+│                    a repository from vcs-facade's state, read-only)
 │                    (ProvisioningService is declared but not built yet; ExceptionInfoHandler answers 501)
 ├── client/          calls to other services: ComponentsRegistryClient, ArtifactoryTemplateClient, VcsFacadeRepositoryClient
 │   └── dto/         the registry's response types: ComponentDetail, ComponentConfiguration, VcsEntry, ComponentOrigin, ComponentOriginType
 ├── security/        the caller's permissions, on octopus-security-common: ProvisioningPermissionEvaluator
-├── model/           plain domain value types: ProvisioningMarker, RepositoryTarget, TemplateSelection
+├── model/           plain domain value types: ProvisioningMarker, RepositoryTarget, TemplateSelection, RepositoryInspection
 ├── exception/       the failure the API reports with an HTTP status and error code: ProvisioningException
 └── configuration/   properties and wiring: ComponentProvisioningProperties, ArtifactoryProperties, VcsFacadeProperties,
                      TechnicalAccountProperties, WebSecurityConfig
