@@ -28,7 +28,7 @@ data class ComponentProvisioningProperties(
     val allowedTargets: AllowedTargets = AllowedTargets(),
 ) {
     init {
-        val problems = originProblems() + configurations.flatMap { it.repositoryProblems() + it.markerProblems() }
+        val problems = originProblems() + configurations.flatMap { it.identityProblems() + it.repositoryProblems() + it.markerProblems() }
         require(problems.isEmpty()) { "Invalid provisioning catalogue:\n" + problems.joinToString("\n") }
     }
 
@@ -55,6 +55,13 @@ data class ComponentProvisioningProperties(
             else -> null
         }
 
+    /** The id and version end up in the marker, which must be readable back. */
+    private fun ProvisioningConfiguration.identityProblems(): List<String> =
+        listOfNotNull(
+            "Configuration '$id': id must not be blank or contain whitespace".takeIf { id.isBlank() || id.any(Char::isWhitespace) },
+            "Configuration '$id': version must be 0 or more".takeIf { version < 0 },
+        )
+
     private fun ProvisioningConfiguration.repositoryProblems(): List<String> {
         val problems = mutableListOf<String>()
         val seen = mutableSetOf<String?>()
@@ -73,11 +80,11 @@ data class ComponentProvisioningProperties(
         return problems
     }
 
-    /** The longest marker the configuration can produce must fit the marker limit. */
+    /** The longest marker the configuration can produce, with or without a template, must fit the marker limit. */
     private fun ProvisioningConfiguration.markerProblems(): List<String> {
-        val templates = repositories.flatMap { entry -> entry.template?.gavs() ?: listOf(null) }
+        val templates = listOf<String?>(null) + repositories.flatMap { it.template?.gavs().orEmpty() }
         val longest =
-            templates.maxOfOrNull { template ->
+            templates.maxOf { template ->
                 ProvisioningMarker(
                     COMPONENT_ID_PLACEHOLDER,
                     id,
@@ -85,7 +92,7 @@ data class ComponentProvisioningProperties(
                     template,
                     "0".repeat(ProvisioningMarker.HASH_LENGTH),
                 ).format().length
-            } ?: return emptyList()
+            }
         if (longest <= ProvisioningMarker.MAX_LENGTH) return emptyList()
         return listOf("Configuration '$id': the longest marker is $longest characters, the limit is ${ProvisioningMarker.MAX_LENGTH}")
     }

@@ -105,7 +105,8 @@ class ComponentProvisioningPropertiesTest {
         id: String,
         origins: List<Origin> = emptyList(),
         repositories: List<RepositoryEntry> = emptyList(),
-    ) = ProvisioningConfiguration(id = id, version = 1, origins = origins, repositories = repositories)
+        version: Int = 1,
+    ) = ProvisioningConfiguration(id = id, version = version, origins = origins, repositories = repositories)
 
     private fun problemsOf(vararg configurations: ProvisioningConfiguration): List<String> =
         assertThrows(IllegalArgumentException::class.java) {
@@ -310,5 +311,27 @@ class ComponentProvisioningPropertiesTest {
                 TemplateRef(byLabel = mapOf("short" to spec, "long" to TemplateSpec(it)))
             }
         assertSingleProblem("the limit is ${ProvisioningMarker.MAX_LENGTH}", configuration)
+    }
+
+    @Test
+    fun versionZeroAndNormalIdAreAccepted() {
+        val properties = ComponentProvisioningProperties(listOf(configuration("regular-1", version = 0)))
+        assertEquals(1, properties.configurations.size)
+    }
+
+    @Test
+    fun blankIdIsRefused() = assertSingleProblem("Configuration '': id must not be blank", configuration(""))
+
+    @Test
+    fun idWithSpaceIsRefused() =
+        assertSingleProblem("Configuration 'a b': id must not be blank or contain whitespace", configuration("a b"))
+
+    @Test
+    fun negativeVersionIsRefused() = assertSingleProblem("Configuration 'a': version must be 0 or more", configuration("a", version = -1))
+
+    @Test
+    fun longIdWithoutRepositoryEntriesIsRefused() {
+        val id = "a".repeat(ProvisioningMarker.MAX_LENGTH)
+        assertSingleProblem("Configuration '$id': the longest marker is", configuration(id))
     }
 }
