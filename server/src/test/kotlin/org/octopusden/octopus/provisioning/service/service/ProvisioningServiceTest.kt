@@ -1,0 +1,251 @@
+package org.octopusden.octopus.provisioning.service.service
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.mockingDetails
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
+import org.mockito.Mockito.`when`
+import org.octopusden.octopus.provisioning.common.dto.configuration.BuildChain
+import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
+import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
+import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
+import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainRequest
+import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainStatus
+import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningRequest
+import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningState
+import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningStatus
+import org.octopusden.octopus.provisioning.common.dto.provisioning.RepositoryStatus
+import org.octopusden.octopus.provisioning.service.client.dto.ComponentConfiguration
+import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
+import org.octopusden.octopus.provisioning.service.client.dto.ComponentOrigin
+import org.octopusden.octopus.provisioning.service.client.dto.ComponentOriginType
+import org.octopusden.octopus.provisioning.service.client.dto.VcsEntry
+import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
+import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
+import org.octopusden.octopus.provisioning.service.model.RepositoryInspection
+import org.octopusden.octopus.provisioning.service.model.RepositoryTarget
+import org.springframework.http.HttpStatus
+
+class ProvisioningServiceTest {
+    private val forbidden = ProvisioningException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "no")
+    private val urlA = "ssh://git@git.example.com/team/a.git"
+    private val urlB = "ssh://git@git.example.com/team/b.git"
+    private val urlC = "ssh://git@git.example.com/team/c.git"
+    private val component =
+        ComponentDetail(
+            "id-1",
+            "comp",
+            canEdit = true,
+            origin = ComponentOrigin(ComponentOriginType.PROFILE, "regular"),
+            configurations = listOf(ComponentConfiguration(listOf(VcsEntry(urlA, "main"), VcsEntry(urlA, "main"), VcsEntry(urlB, "main")))),
+        )
+    private val configuration =
+        ProvisioningConfiguration(
+            id = "cfg",
+            version = 4,
+            origins = listOf(Origin(profile = "regular")),
+            buildChain = BuildChain(parentProjectId = "Root"),
+        )
+    private val selectable = ProvisioningConfiguration(id = "chosen", version = 2, selectable = true)
+    private val request = ProvisioningRequest()
+    private var authorizerFails = false
+    private var authorizedUrls: List<String>? = null
+    private var authorizedParent: String? = null
+
+    private val authorizer =
+        mock(ProvisioningAuthorizer::class.java) { invocation ->
+            if (authorizerFails) throw forbidden
+            @Suppress("UNCHECKED_CAST")
+            authorizedUrls = (invocation.arguments[2] as (ComponentDetail) -> List<String>)(component)
+            authorizedParent = invocation.arguments[3] as String?
+            component
+        }
+    private val targets = mock(RepositoryTargets::class.java)
+    private val inspector = mock(RepositoryInspector::class.java)
+    private val provisioner = mock(RepositoryProvisioner::class.java)
+    private val configurationService =
+        ProvisioningConfigurationService(ComponentProvisioningProperties(configurations = listOf(configuration, selectable)))
+    private val service =
+        ProvisioningService(authorizer, configurationService, RequestFieldChecker(configurationService), targets, inspector, provisioner)
+
+    private fun target(url: String) = RepositoryTarget(url, "main", false, null)
+
+    private fun inspection(
+        state: ProvisioningState,
+        detail: String? = null,
+        errorCode: ErrorCode? = null,
+        marker: String? = null,
+    ) = RepositoryInspection(state, detail, marker, errorCode = errorCode)
+
+    /** Plans [urls] for the component: each gets its target and the given inspection. */
+    private fun plan(
+        vararg planned: Pair<String, RepositoryInspection>,
+        used: ProvisioningConfiguration = configuration,
+        asked: ProvisioningRequest = request,
+    ) {
+        val list = planned.map { target(it.first) }
+        `when`(targets.of(component, used, asked)).thenReturn(list)
+        planned.forEach { (url, inspection) -> `when`(inspector.inspect(target(url), component, used)).thenReturn(inspection) }
+    }
+
+    private fun calls(
+        mock: Any,
+        name: String,
+    ) = mockingDetails(mock).invocations.filter { it.method.name == name }
+
+    private fun assertProblem(
+        status: HttpStatus,
+        errorCode: ErrorCode,
+        block: () -> Unit,
+    ): ProvisioningException {
+        val e = assertThrows<ProvisioningException>(block)
+        assertEquals(status, e.status)
+        assertEquals(errorCode, e.errorCode)
+        return e
+    }
+
+    private fun assertNothingWritten() {
+        assertEquals(0, calls(provisioner, "prepare").size)
+        assertEquals(0, calls(provisioner, "create").size)
+    }
+
+    @Test
+    fun aForbiddenCallerNeverReachesTheLaterSteps() {
+        authorizerFails = true
+        assertProblem(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN) { service.provision("id-1", "token", request) }
+        verifyNoInteractions(targets, inspector, provisioner)
+    }
+
+    @Test
+    fun authorisesWithTheUrlsOfTheComponentAndTheRequestedParentProject() {
+        plan()
+        service.provision("id-1", "token", ProvisioningRequest(buildChain = BuildChainRequest(parentProjectId = "Root")))
+        assertEquals(listOf(urlA, urlB), authorizedUrls)
+        assertEquals("Root", authorizedParent)
+        assertEquals("token", calls(authorizer, "authorize").single().arguments[1])
+    }
+
+    @Test
+    fun theConfigurationIsSelectedByTheOriginOfTheComponent() {
+        plan()
+        val status = service.provision("id-1", "token", request)
+        assertEquals("cfg", status.configurationId)
+        assertEquals(4, status.configurationVersion)
+    }
+
+    @Test
+    fun aComponentWithoutOriginUsesTheConfigurationIdOfTheRequest() {
+        val withoutOrigin = component.copy(origin = null)
+        val asked = ProvisioningRequest(configurationId = "chosen")
+        val noOriginAuthorizer = mock(ProvisioningAuthorizer::class.java) { withoutOrigin }
+        `when`(targets.of(withoutOrigin, selectable, asked)).thenReturn(emptyList())
+        val status =
+            ProvisioningService(
+                noOriginAuthorizer,
+                configurationService,
+                RequestFieldChecker(configurationService),
+                targets,
+                inspector,
+                provisioner,
+            ).provision("id-1", "token", asked)
+        assertEquals("chosen", status.configurationId)
+        assertEquals(2, status.configurationVersion)
+    }
+
+    @Test
+    fun aFixedFieldMismatchIsInvalidBeforeAnyInspection() {
+        val asked = ProvisioningRequest(buildChain = BuildChainRequest(parentProjectId = "Other"))
+        assertProblem(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST) { service.provision("id-1", "token", asked) }
+        verifyNoInteractions(targets, inspector, provisioner)
+    }
+
+    @Test
+    fun aConflictIsFailedWithTheFirstCodeAndNamesEveryConflictingRepository() {
+        plan(
+            urlA to inspection(ProvisioningState.CONFLICT, "foreign", ErrorCode.REPOSITORY_EXISTS),
+            urlB to inspection(ProvisioningState.NOT_STARTED, marker = "m"),
+            urlC to inspection(ProvisioningState.CONFLICT, "inputs differ", ErrorCode.REPOSITORY_CONFLICT),
+        )
+        val e = assertProblem(HttpStatus.CONFLICT, ErrorCode.REPOSITORY_EXISTS) { service.provision("id-1", "token", request) }
+        assertEquals("Repository $urlA: foreign\nRepository $urlC: inputs differ", e.message)
+        assertNothingWritten()
+    }
+
+    @Test
+    fun anUnreadableRepositoryIsBadGatewayAndNothingIsWritten() {
+        plan(
+            urlA to inspection(ProvisioningState.UNKNOWN, "vcs-facade failed"),
+            urlB to inspection(ProvisioningState.NOT_STARTED, marker = "m"),
+        )
+        val e = assertProblem(HttpStatus.BAD_GATEWAY, ErrorCode.VCS_FACADE_ERROR) { service.provision("id-1", "token", request) }
+        assertEquals("Repository $urlA: vcs-facade failed", e.message)
+        assertNothingWritten()
+    }
+
+    @Test
+    fun aFailedPrepareStopsBeforeAnyWrite() {
+        val first = inspection(ProvisioningState.NOT_STARTED, marker = "ma")
+        val second = inspection(ProvisioningState.IN_PROGRESS, marker = "mb")
+        plan(urlA to first, urlB to second)
+        val failure = ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.TEMPLATE_NOT_FOUND, "missing")
+        `when`(provisioner.prepare(first)).thenReturn(null)
+        `when`(provisioner.prepare(second)).thenThrow(failure)
+        assertEquals(failure, assertThrows<ProvisioningException> { service.provision("id-1", "token", request) })
+        assertEquals(0, calls(provisioner, "create").size)
+    }
+
+    @Test
+    fun aFailedWriteStopsTheLoop() {
+        val first = inspection(ProvisioningState.NOT_STARTED, marker = "ma")
+        val second = inspection(ProvisioningState.NOT_STARTED, marker = "mb")
+        plan(urlA to first, urlB to second)
+        val failure = ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.VCS_FACADE_ERROR, "down")
+        `when`(provisioner.create(target(urlA), first, null)).thenThrow(failure)
+        assertEquals(failure, assertThrows<ProvisioningException> { service.provision("id-1", "token", request) })
+        assertEquals(listOf(target(urlA)), calls(provisioner, "create").map { it.arguments[0] })
+    }
+
+    @Test
+    fun reportsDoneExistingAndCreatedRepositoriesAndWritesOnlyWhatIsNeeded() {
+        val content = "zip".toByteArray()
+        val missing = inspection(ProvisioningState.NOT_STARTED, marker = "mc")
+        plan(
+            urlA to inspection(ProvisioningState.DONE),
+            urlB to inspection(ProvisioningState.EXISTING),
+            urlC to missing,
+        )
+        `when`(provisioner.prepare(missing)).thenReturn(content)
+        val status = service.provision("id-1", "token", request)
+        assertEquals(
+            ProvisioningStatus(
+                componentId = "id-1",
+                configurationId = "cfg",
+                configurationVersion = 4,
+                repositories =
+                    listOf(
+                        RepositoryStatus(urlA, ProvisioningState.DONE),
+                        RepositoryStatus(urlB, ProvisioningState.EXISTING),
+                        RepositoryStatus(urlC, ProvisioningState.DONE),
+                    ),
+                buildChain = BuildChainStatus(ProvisioningState.NOT_STARTED),
+            ),
+            status,
+        )
+        assertEquals(1, calls(provisioner, "prepare").size)
+        verify(provisioner).create(target(urlC), missing, content)
+        assertEquals(1, calls(provisioner, "create").size)
+    }
+
+    @Test
+    fun aComponentWithoutVcsEntriesGivesAnEmptyList() {
+        plan()
+        val status = service.provision("id-1", "token", request)
+        assertTrue(status.repositories.isEmpty())
+        assertEquals(ProvisioningState.NOT_STARTED, status.buildChain?.state)
+        assertNothingWritten()
+    }
+}

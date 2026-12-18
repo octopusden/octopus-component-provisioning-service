@@ -42,7 +42,7 @@ class ProvisioningAuthorizerTest {
     private fun ProvisioningAuthorizer.authorize(
         urls: List<String> = listOf(url),
         parentProject: String? = null,
-    ) = authorize("c1", "token", urls, parentProject)
+    ) = authorize("c1", "token", { urls }, parentProject)
 
     @Test
     fun withoutThePermissionNothingIsCalledOnTheRegistry() {
@@ -127,6 +127,25 @@ class ProvisioningAuthorizerTest {
     fun allChecksPassingReturnsTheComponent() {
         val component = ComponentDetail("c1", "comp", canEdit = true)
         assertSame(component, authorizer(component = component).authorize(parentProject = "Root"))
+    }
+
+    @Test
+    fun theUrlsAreTakenFromTheFetchedComponentAfterTheEditCheck() {
+        val component = ComponentDetail("c1", "comp", canEdit = true)
+        var seen: ComponentDetail? = null
+        authorizer(component = component).authorize("c1", "token", {
+            seen = it
+            listOf(url)
+        })
+        assertSame(component, seen)
+        var called = false
+        assertForbidden {
+            authorizer(component = ComponentDetail("c1", "comp", canEdit = false)).authorize("c1", "token", {
+                called = true
+                listOf(url)
+            })
+        }
+        assertEquals(false, called)
     }
 
     @Test

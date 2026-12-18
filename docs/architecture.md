@@ -56,7 +56,7 @@ The service declares these endpoints:
 | `GET /rest/api/1/configurations` | The catalogue, as configured |
 | `GET /rest/api/1/configurations?profile=…` or `?componentTemplate=…[&componentTemplateVersion=…]`, with `url=…` repeatable | The `ResolvedConfiguration` for that origin: each field fixed or open, and the repository entry that matched each URL: the first whose `urlRegex` matches the whole URL, else the default entry. Reads the catalogue only. Answers 400 for a parameter combination that is not allowed, and 422 when the origin has no configuration |
 | `GET /rest/api/1/components/{id}/provisioning` | The `ProvisioningStatus`. **501 until implemented** |
-| `POST /rest/api/1/components/{id}/provisioning` | Provisions, or continues after a failure, from a `ProvisioningRequest`; safe to repeat. **501 until implemented** |
+| `POST /rest/api/1/components/{id}/provisioning` | Provisions the repositories, or continues after a failure, from a `ProvisioningRequest`; safe to repeat. Answers 409 when a repository conflicts and 502 when one cannot be read or prepared, and then writes nothing; the build chain is not built yet and reports `not-started` |
 
 `{id}` is the component's id in the components registry. One handler serves `GET .../configurations`: with `profile` or `componentTemplate` it resolves the origin, otherwise it returns the catalogue. An origin with no configuration answers 422, not 404.
 
@@ -69,7 +69,11 @@ caller ── GET /rest/api/1/configurations ──► security library: valid t
 
 caller ── /rest/api/1/components/{id}/provisioning ──► security library ──► ProvisioningController
                                                                               └─► ProvisioningService
-                                                                                    (throws ProvisioningException → 501)
+                                                                                    (GET: throws ProvisioningException → 501)
+                                                                                    (POST: ProvisioningAuthorizer → configuration
+                                                                                     → RequestFieldChecker → RepositoryTargets
+                                                                                     → RepositoryInspector, all read-only
+                                                                                     → RepositoryProvisioner: prepare all, then create)
 ```
 
 Every endpoint except the actuator and the Swagger UI needs a valid Keycloak token. The shared security library checks it before the controller runs. Any authenticated user may read the catalogue.
@@ -80,7 +84,7 @@ Errors are Spring `ProblemDetail` (`application/problem+json`, `type` `about:bla
 
 Provisioning itself (later, apart from the authorization, which exists) adds these parts behind a provisioning API:
 
-- **Authorization** (`ProvisioningAuthorizer`, built): before anything is created, checks that the caller holds the `PROVISION_COMPONENTS` permission, that the components registry says they may edit the component, and that every repository (and the build chain parent project, if given) is in an allowed group from `component-provisioning.allowed-targets`. Any failed check answers 403 with `FORBIDDEN`.
+- **Authorization** (`ProvisioningAuthorizer`, built): before anything else, checks that the caller holds the `PROVISION_COMPONENTS` permission, that the components registry says they may edit the component, and that every repository of the component (read from the registry once it is fetched) and the build chain parent project, if given, are in an allowed group from `component-provisioning.allowed-targets`. Any failed check answers 403 with `FORBIDDEN`.
 - **Configuration Selector**: picks the provisioning configuration by the component's origin, or by an explicit id for a component without one.
 - **Repository Initializer**: for a repository that still needs it, downloads the template zip, fills it in and asks vcs-facade to create the repository.
 - **Build Chain Initializer**: builds the request for the build chain automation service and calls it.
@@ -97,11 +101,10 @@ The server's packages are grouped by role, so a new piece has one obvious place:
 org.octopusden.octopus.provisioning.service
 ├── controller/      HTTP only: ProvisioningConfigurationController, ProvisioningController, advice/ExceptionInfoHandler
 ├── service/         the use case: ProvisioningConfigurationService, ProvisioningService, ProvisioningAuthorizer,
-│                    TemplateFiller (fills a template zip), RepositoryTargets (which repositories and what each
+│                    RequestFieldChecker (a fixed field given a different value is a 422), TemplateFiller (fills a template zip), RepositoryTargets (which repositories and what each
 │                    should be), TemplateSelector (picks the template and its values), RepositoryInspector (classifies
-│                    a repository from vcs-facade's state, read-only), RepositoryProvisioner (creates one repository and pushes
-│                    the filled template)
-│                    (ProvisioningService is declared but not built yet; ExceptionInfoHandler answers 501)
+│                    a repository from vcs-facade's state, read-only), RepositoryProvisioner (prepares the filled template of a repository, then creates it)
+│                    (ProvisioningService.getStatus is not built yet and answers 501)
 ├── client/          calls to other services: ComponentsRegistryClient, ArtifactoryTemplateClient, VcsFacadeRepositoryClient
 │   └── dto/         the registry's response types: ComponentDetail, ComponentConfiguration, VcsEntry, ComponentOrigin, ComponentOriginType
 ├── security/        the caller's permissions, on octopus-security-common: ProvisioningPermissionEvaluator

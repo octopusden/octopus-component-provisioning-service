@@ -18,6 +18,7 @@ import org.octopusden.octopus.provisioning.service.client.VcsFacadeRepositoryCli
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.octopusden.octopus.provisioning.service.model.ProvisioningMarker
+import org.octopusden.octopus.provisioning.service.model.RepositoryInspection
 import org.octopusden.octopus.provisioning.service.model.RepositoryTarget
 import org.octopusden.octopus.provisioning.service.model.TemplateSelection
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
@@ -64,6 +65,16 @@ class RepositoryInspectorTest {
 
     private fun inspect(target: RepositoryTarget = target()) = inspector.inspect(target, component, configuration)
 
+    private fun assertConflict(
+        errorCode: ErrorCode,
+        target: RepositoryTarget = target(),
+    ): RepositoryInspection {
+        val result = inspect(target)
+        assertEquals(ProvisioningState.CONFLICT, result.state)
+        assertEquals(errorCode, result.errorCode)
+        return result
+    }
+
     @Test
     fun useExistingIsExistingWithoutCallingVcsFacade() {
         assertEquals(ProvisioningState.EXISTING, inspect(target(useExisting = true)).state)
@@ -77,6 +88,7 @@ class RepositoryInspectorTest {
         assertEquals(ProvisioningState.NOT_STARTED, result.state)
         assertEquals(marker(), result.marker)
         assertEquals(selection, result.selection)
+        assertNull(result.errorCode)
     }
 
     @Test
@@ -112,14 +124,13 @@ class RepositoryInspectorTest {
     @Test
     fun emptyRepositoryWithRecordedTemplateIsStillComparedOnTheBranch() {
         unfinished(marker(), defaultBranch = "master")
-        assertEquals(ProvisioningState.CONFLICT, inspect().state)
+        assertConflict(ErrorCode.REPOSITORY_CONFLICT)
     }
 
     @Test
     fun noDescriptionIsConflictNamingTheRootCommitMarker() {
         present(null, hasCommits = true, rootCommitMarker = "root-x")
-        val result = inspect()
-        assertEquals(ProvisioningState.CONFLICT, result.state)
+        val result = assertConflict(ErrorCode.REPOSITORY_EXISTS)
         assertTrue(result.detail!!.contains("no description"))
         assertTrue(result.detail.contains("root-x"))
     }
@@ -127,30 +138,28 @@ class RepositoryInspectorTest {
     @Test
     fun foreignDescriptionIsConflict() {
         present("my own repository")
-        val result = inspect()
-        assertEquals(ProvisioningState.CONFLICT, result.state)
+        val result = assertConflict(ErrorCode.REPOSITORY_EXISTS)
         assertTrue(result.detail!!.contains("my own repository"))
     }
 
     @Test
     fun markerOfAnotherComponentIsConflict() {
         present(marker(componentId = "id-2"))
-        assertEquals(ProvisioningState.CONFLICT, inspect().state)
+        assertConflict(ErrorCode.REPOSITORY_EXISTS)
     }
 
     @Test
     fun copiedHistoryIsConflict() {
         val recorded = marker()
         present(recorded, hasCommits = true, rootCommitMarker = marker(componentId = "id-2"))
-        val result = inspect()
-        assertEquals(ProvisioningState.CONFLICT, result.state)
+        val result = assertConflict(ErrorCode.REPOSITORY_EXISTS)
         assertTrue(result.detail!!.contains(recorded))
     }
 
     @Test
     fun pushIntoUnfinishedRepositoryIsConflict() {
         present(marker(), hasCommits = true, rootCommitMarker = null)
-        assertEquals(ProvisioningState.CONFLICT, inspect().state)
+        assertConflict(ErrorCode.REPOSITORY_EXISTS)
     }
 
     @Test
@@ -175,8 +184,7 @@ class RepositoryInspectorTest {
     @Test
     fun changedBranchIsConflict() {
         unfinished(marker(branch = "old"))
-        val result = inspect()
-        assertEquals(ProvisioningState.CONFLICT, result.state)
+        val result = assertConflict(ErrorCode.REPOSITORY_CONFLICT)
         assertTrue(result.detail!!.contains("nothing is pushed"))
     }
 
@@ -184,13 +192,13 @@ class RepositoryInspectorTest {
     fun changedTemplateIsConflict() {
         unfinished(marker(TemplateSelection("g:helm:1", emptyMap())))
         val byLabel = TemplateRef(byLabel = mapOf("helm" to TemplateSpec("g:helm:2"), "ansible" to TemplateSpec("g:ansible:1")))
-        assertEquals(ProvisioningState.CONFLICT, inspect(target(template = byLabel)).state)
+        assertConflict(ErrorCode.REPOSITORY_CONFLICT, target(template = byLabel))
     }
 
     @Test
     fun changedParameterValueIsConflict() {
         unfinished(marker(TemplateSelection("g:a:1", mapOf("N" to "old-name"))))
-        assertEquals(ProvisioningState.CONFLICT, inspect().state)
+        assertConflict(ErrorCode.REPOSITORY_CONFLICT)
     }
 
     @Test
@@ -205,8 +213,7 @@ class RepositoryInspectorTest {
     @Test
     fun differentDefaultBranchIsConflict() {
         unfinished(marker(), defaultBranch = "master")
-        val result = inspect()
-        assertEquals(ProvisioningState.CONFLICT, result.state)
+        val result = assertConflict(ErrorCode.REPOSITORY_CONFLICT)
         assertTrue(result.detail!!.contains("master"))
     }
 

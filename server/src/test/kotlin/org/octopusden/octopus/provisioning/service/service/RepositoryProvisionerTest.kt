@@ -3,6 +3,7 @@ package org.octopusden.octopus.provisioning.service.service
 import org.apache.commons.compress.archivers.zip.ZipFile
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -61,32 +62,22 @@ class RepositoryProvisionerTest {
             .toList()
 
     @Test
-    fun createsTheRepositoryWithTheFilledTemplate() {
+    fun preparesTheFilledTemplate() {
         `when`(artifactory.download("g:a:1")).thenReturn(zip("name: \${N}"))
-        provisioner.create(target, inspection())
-        val arguments = createArguments()
-        assertEquals(listOf(target.url, marker, "main"), arguments.take(3))
-        assertEquals("name: comp", readme(arguments[3] as ByteArray))
+        assertEquals("name: comp", readme(provisioner.prepare(inspection())!!))
+        verifyNoInteractions(vcs)
     }
 
     @Test
-    fun inProgressSendsTheRecordedMarker() {
-        `when`(artifactory.download("g:a:1")).thenReturn(zip("x"))
-        provisioner.create(target, inspection(ProvisioningState.IN_PROGRESS))
-        assertEquals(marker, createArguments()[1])
-    }
-
-    @Test
-    fun withoutSelectionCreatesEmptyWithoutCallingArtifactory() {
-        provisioner.create(target, inspection(selection = null))
-        verify(vcs).create(target.url, marker, "main", null)
+    fun withoutSelectionPreparesNothingWithoutCallingArtifactory() {
+        assertNull(provisioner.prepare(inspection(selection = null)))
         verifyNoInteractions(artifactory)
     }
 
     @Test
-    fun unreadableZipIsTemplateInvalidAndNothingIsCreated() {
+    fun unreadableZipIsTemplateInvalid() {
         `when`(artifactory.download("g:a:1")).thenReturn("not a zip".toByteArray())
-        val e = assertThrows<ProvisioningException> { provisioner.create(target, inspection()) }
+        val e = assertThrows<ProvisioningException> { provisioner.prepare(inspection()) }
         assertEquals(HttpStatus.BAD_GATEWAY, e.status)
         assertEquals(ErrorCode.TEMPLATE_INVALID, e.errorCode)
         assertTrue(e.message!!.startsWith("Template 'g:a:1' is not a readable zip: "))
@@ -94,27 +85,51 @@ class RepositoryProvisionerTest {
     }
 
     @Test
-    fun missingTemplatePropagatesAndNothingIsCreated() {
+    fun missingTemplatePropagates() {
         val failure = ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.TEMPLATE_NOT_FOUND, "missing")
         `when`(artifactory.download("g:a:1")).thenThrow(failure)
-        val e = assertThrows<ProvisioningException> { provisioner.create(target, inspection()) }
+        val e = assertThrows<ProvisioningException> { provisioner.prepare(inspection()) }
         assertEquals(failure, e)
         verifyNoInteractions(vcs)
+    }
+
+    @Test
+    fun createsTheRepositoryWithTheContent() {
+        val content = "filled".toByteArray()
+        provisioner.create(target, inspection(), content)
+        val arguments = createArguments()
+        assertEquals(listOf(target.url, marker, "main"), arguments.take(3))
+        assertEquals("filled", String(arguments[3] as ByteArray))
+        verifyNoInteractions(artifactory)
+    }
+
+    @Test
+    fun inProgressSendsTheRecordedMarker() {
+        provisioner.create(target, inspection(ProvisioningState.IN_PROGRESS), null)
+        assertEquals(marker, createArguments()[1])
+    }
+
+    @Test
+    fun withoutContentCreatesEmpty() {
+        provisioner.create(target, inspection(selection = null), null)
+        verify(vcs).create(target.url, marker, "main", null)
     }
 
     @Test
     fun createFailurePropagatesUnchanged() {
         val failure = ProvisioningException(HttpStatus.CONFLICT, ErrorCode.REPOSITORY_CONFLICT, "conflict")
         `when`(vcs.create(target.url, marker, "main", null)).thenThrow(failure)
-        val e = assertThrows<ProvisioningException> { provisioner.create(target, inspection(selection = null)) }
+        val e = assertThrows<ProvisioningException> { provisioner.create(target, inspection(selection = null), null) }
         assertEquals(failure, e)
     }
 
     @Test
     fun doneAndConflictInspectionsAreRefused() {
         for (state in listOf(ProvisioningState.DONE, ProvisioningState.CONFLICT)) {
-            assertThrows<IllegalArgumentException> { provisioner.create(target, inspection(state)) }
+            assertThrows<IllegalArgumentException> { provisioner.prepare(inspection(state)) }
+            assertThrows<IllegalArgumentException> { provisioner.create(target, inspection(state), null) }
         }
         verifyNoInteractions(vcs)
+        verifyNoInteractions(artifactory)
     }
 }

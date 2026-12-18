@@ -14,7 +14,9 @@ Endpoints:
 - `GET /rest/api/1/components/{id}/provisioning` returns the provisioning status of a component. Not
   implemented yet: answers 501.
 - `POST /rest/api/1/components/{id}/provisioning` provisions the component, or continues after a failure; it is
-  safe to repeat. Not implemented yet: answers 501.
+  safe to repeat. It authorises the caller, selects the configuration, checks that no fixed field is given a
+  different value, and reads every repository. It writes only if none conflicts or cannot be read: it then creates
+  the missing or unfinished repositories. It builds nothing else yet, so the build chain reports `not-started`.
 
 `{id}` is the component's id in the components registry. Every endpoint except
 `/actuator/**` and the Swagger UI needs a valid Keycloak bearer token. Any authenticated user may read the

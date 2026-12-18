@@ -25,12 +25,13 @@ class RepositoryInspector(
      * - `useExisting`: `EXISTING`, vcs-facade is not called.
      * - A vcs-facade failure while reading: `UNKNOWN`. Any other failure propagates.
      * - Missing: `NOT_STARTED`.
-     * - Present without our marker for [component]: `CONFLICT`.
-     * - Our marker and commits: `DONE` when the root commit marker equals the description, else `CONFLICT`.
+     * - Present without our marker for [component]: `CONFLICT` with `REPOSITORY_EXISTS`.
+     * - Our marker and commits: `DONE` when the root commit marker equals the description, else `CONFLICT` with `REPOSITORY_EXISTS`.
      *   Nothing else is compared, so a finished repository stays `DONE` when the configuration changes.
      * - Our marker, no commits and no template recorded: `DONE`, there is nothing to push. Nothing is compared.
-     * - Our marker, no commits and a template recorded: `CONFLICT` when the default branch, the template or the inputs differ from the
-     *   current ones, else `IN_PROGRESS` with the recorded description. The configuration id and version are not compared.
+     * - Our marker, no commits and a template recorded: `CONFLICT` with `REPOSITORY_CONFLICT` when the default branch,
+     *   the template or the inputs differ from the current ones, else `IN_PROGRESS` with the recorded description. The
+     *   configuration id and version are not compared.
      *
      * @throws ProvisioningException with [ErrorCode.INVALID_REQUEST] when the template cannot be selected for
      * [component] (only asked for a missing or unfinished repository)
@@ -59,13 +60,14 @@ class RepositoryInspector(
         val recorded = state.marker.orEmpty()
         val parsed = ProvisioningMarker.parse(recorded)
         if (parsed == null || parsed.componentId != component.id) {
-            return conflict("The repository was not created for this component: ${found(state)}")
+            return conflict(ErrorCode.REPOSITORY_EXISTS, "The repository was not created for this component: ${found(state)}")
         }
         if (state.hasCommits) {
             return if (state.rootCommitMarker == recorded) {
                 RepositoryInspection(ProvisioningState.DONE)
             } else {
                 conflict(
+                    ErrorCode.REPOSITORY_EXISTS,
                     "The root commit marker differs from the description (copied history, or a push by someone else " +
                         "into an unfinished repository): ${found(state)}",
                 )
@@ -73,12 +75,16 @@ class RepositoryInspector(
         }
         if (parsed.template == null) return RepositoryInspection(ProvisioningState.DONE)
         if (state.defaultBranch != null && state.defaultBranch != target.branch) {
-            return conflict("The default branch of the repository is ${state.defaultBranch}, expected ${target.branch}")
+            return conflict(
+                ErrorCode.REPOSITORY_CONFLICT,
+                "The default branch of the repository is ${state.defaultBranch}, expected ${target.branch}",
+            )
         }
         val selection = templateSelector.select(target.template, component)
         val expected = expectedMarker(target, component, configuration, selection)
         if (parsed.template != expected.template || parsed.hash != expected.hash) {
             return conflict(
+                ErrorCode.REPOSITORY_CONFLICT,
                 "The template or inputs (branch, template, parameter values) recorded in the description differ from " +
                     "the current ones, nothing is pushed: ${found(state)}",
             )
@@ -98,5 +104,8 @@ class RepositoryInspector(
         return description + state.rootCommitMarker?.let { ", root commit marker '$it'" }.orEmpty()
     }
 
-    private fun conflict(detail: String) = RepositoryInspection(ProvisioningState.CONFLICT, detail)
+    private fun conflict(
+        errorCode: ErrorCode,
+        detail: String,
+    ) = RepositoryInspection(ProvisioningState.CONFLICT, detail, errorCode = errorCode)
 }
