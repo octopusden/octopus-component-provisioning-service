@@ -91,6 +91,20 @@ component-provisioning:
           - name: "UAT"
 ```
 
+The `buildChain` block holds these fields. Leaving out `buildChain` means every build chain field is open.
+
+- **Fixed or open:** `parentProjectId`, `minorVersion`, `createRcForce` and `createChecklist`. When the catalogue sets
+  one, it is fixed and a caller may not give another value; when it is absent, the caller may set it.
+- **Catalogue only:** `branchSpec`, `stageOrder` and `extraStages`. They are never open and are not part of the
+  resolved view.
+- **`extraStages`** each have a `name`, an optional `template`, a `checkout` (`compile` or `none`, default `none`) and
+  `parametersFrom`: a map from an earlier stage (`COMPILE` or `RC`) to the parameter names taken from it.
+- **`stageOrder`** is optional. When given, it must list `COMPILE`, `RC`, `RELEASE` and every extra stage name, each
+  once and nothing else, with `COMPILE` before `RC`, `RC` before `RELEASE`, and `RELEASE` last. A catalogue that breaks
+  this does not load. `RC` is required in the order, not in the chain: teamcity-automation creates the RC stage only
+  for an explicit, external distribution or with `createRcForce`, and the checklist only together with the RC. When no
+  RC is created, its position in the order is skipped. Compile and Release are always created.
+
 ### Templates
 
 A repository entry's `template` says what a new repository is filled with. Without a `template` the repository is

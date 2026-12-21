@@ -27,8 +27,8 @@ class RequestFieldChecker(
                 invalid("useExisting of repository ${repository.url} is fixed to $fixed")
             }
         }
-        checkBuildChain("parentProjectId", configuration.buildChain?.parentProjectId, request.buildChain?.parentProjectId)
-        checkBuildChain("minorVersion", configuration.buildChain?.minorVersion, request.buildChain?.minorVersion)
+        checkBuildChain("parentProjectId", configuration.buildChain.parentProjectId, request.buildChain?.parentProjectId)
+        checkBuildChain("minorVersion", configuration.buildChain.minorVersion, request.buildChain?.minorVersion)
     }
 
     private fun checkBuildChain(

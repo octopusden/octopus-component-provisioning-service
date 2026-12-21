@@ -4,6 +4,6 @@ package org.octopusden.octopus.provisioning.common.dto.resolved
 data class ResolvedConfiguration(
     val id: String,
     val version: Int,
-    val buildChain: ResolvedBuildChain? = null,
+    val buildChain: ResolvedBuildChain,
     val repositories: List<ResolvedRepository> = emptyList(),
 )

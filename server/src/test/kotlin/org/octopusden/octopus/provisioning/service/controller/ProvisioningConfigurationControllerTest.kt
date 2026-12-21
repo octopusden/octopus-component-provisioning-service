@@ -99,7 +99,8 @@ class ProvisioningConfigurationControllerTest {
                     .with(jwt()),
             ).andExpect(status().isOk)
             .andExpect(jsonPath("$.id").value("ww"))
-            .andExpect(jsonPath("$.buildChain").doesNotExist())
+            .andExpect(jsonPath("$.buildChain.parentProjectId.fixed").value(false))
+            .andExpect(jsonPath("$.buildChain.createRcForce.fixed").value(false))
             .andExpect(jsonPath("$.repositories[0].entry.template.gav").value("com.example:ww-template:1.0"))
             .andExpect(jsonPath("$.repositories[0].useExisting.fixed").value(false))
             .andExpect(jsonPath("$.repositories[0].template.gav").value("com.example:ww-template:1.0"))

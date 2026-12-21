@@ -22,7 +22,7 @@ class RequestFieldCheckerTest {
 
     private fun configuration(
         useExisting: Boolean? = null,
-        buildChain: BuildChain? = null,
+        buildChain: BuildChain = BuildChain(),
     ) = ProvisioningConfiguration(
         id = "cfg",
         version = 1,

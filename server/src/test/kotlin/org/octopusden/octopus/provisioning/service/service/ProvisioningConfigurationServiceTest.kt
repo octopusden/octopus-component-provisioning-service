@@ -11,6 +11,7 @@ import org.octopusden.octopus.provisioning.common.dto.configuration.Provisioning
 import org.octopusden.octopus.provisioning.common.dto.configuration.RepositoryEntry
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateRef
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
+import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedBuildChain
 import org.octopusden.octopus.provisioning.common.dto.resolved.ResolvedField
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
@@ -25,7 +26,7 @@ class ProvisioningConfigurationServiceTest {
         vararg origins: Origin,
         selectable: Boolean = false,
         repositories: List<RepositoryEntry> = emptyList(),
-        buildChain: BuildChain? = null,
+        buildChain: BuildChain = BuildChain(),
     ) = ProvisioningConfiguration(
         id = id,
         version = 1,
@@ -38,7 +39,7 @@ class ProvisioningConfigurationServiceTest {
     private fun resolveRepository(vararg entries: RepositoryEntry) =
         service(configuration("a", profile, repositories = entries.toList())).resolve(profile, listOf(url)).repositories.single()
 
-    private fun resolveBuildChain(buildChain: BuildChain?) =
+    private fun resolveBuildChain(buildChain: BuildChain) =
         service(configuration("a", profile, buildChain = buildChain)).resolve(profile, emptyList()).buildChain
 
     private fun template(version: String? = null) = Origin(componentTemplate = "t", componentTemplateVersion = version)
@@ -165,21 +166,27 @@ class ProvisioningConfigurationServiceTest {
     @Test
     fun buildChainFieldsSetInTheCatalogueAreFixed() {
         val stages = listOf(ExtraStage(name = "s"))
-        val buildChain = resolveBuildChain(BuildChain(parentProjectId = "Root", minorVersion = "1.2", extraStages = stages))!!
+        val buildChain = resolveBuildChain(BuildChain("Root", "1.2", createRcForce = true, createChecklist = false, extraStages = stages))
         assertEquals(ResolvedField(true, "Root"), buildChain.parentProjectId)
         assertEquals(ResolvedField(true, "1.2"), buildChain.minorVersion)
+        assertEquals(ResolvedField(true, true), buildChain.createRcForce)
+        assertEquals(ResolvedField(true, false), buildChain.createChecklist)
         assertEquals(stages, buildChain.extraStages)
     }
 
     @Test
-    fun buildChainFieldsNotSetInTheCatalogueAreOpen() {
-        val buildChain = resolveBuildChain(BuildChain())!!
-        assertEquals(ResolvedField<String>(false), buildChain.parentProjectId)
-        assertEquals(ResolvedField<String>(false), buildChain.minorVersion)
-    }
+    fun buildChainFieldsNotSetInTheCatalogueAreOpen() = assertAllOpen(resolveBuildChain(BuildChain()))
 
     @Test
-    fun missingBuildChainStaysNull() {
-        assertNull(resolveBuildChain(null))
+    fun missingBuildChainBlockResolvesAllOpen() {
+        val configuration = ProvisioningConfiguration(id = "a", version = 1, origins = listOf(profile))
+        assertAllOpen(service(configuration).resolve(profile, emptyList()).buildChain)
+    }
+
+    private fun assertAllOpen(buildChain: ResolvedBuildChain) {
+        assertEquals(ResolvedField<String>(false), buildChain.parentProjectId)
+        assertEquals(ResolvedField<String>(false), buildChain.minorVersion)
+        assertEquals(ResolvedField<Boolean>(false), buildChain.createRcForce)
+        assertEquals(ResolvedField<Boolean>(false), buildChain.createChecklist)
     }
 }

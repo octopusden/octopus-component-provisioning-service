@@ -52,7 +52,7 @@ class ProvisioningConfigurationService(
         return ResolvedConfiguration(
             id = configuration.id,
             version = configuration.version,
-            buildChain = configuration.buildChain?.let(::resolveBuildChain),
+            buildChain = resolveBuildChain(configuration.buildChain),
             repositories = urls.map { resolveRepository(it, configuration.repositories) },
         )
     }
@@ -61,6 +61,8 @@ class ProvisioningConfigurationService(
         ResolvedBuildChain(
             parentProjectId = resolveField(buildChain.parentProjectId),
             minorVersion = resolveField(buildChain.minorVersion),
+            createRcForce = resolveField(buildChain.createRcForce),
+            createChecklist = resolveField(buildChain.createChecklist),
             extraStages = buildChain.extraStages,
         )
 
