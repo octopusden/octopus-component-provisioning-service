@@ -38,7 +38,8 @@ class ProvisioningController(
     @PostMapping
     @Operation(
         summary = "Provision the component, or continue after a failure",
-        description = "Safe to repeat: each step does only what its state says is missing.",
+        description = "Safe to repeat: each step does only what its state says is missing. The build chain fields " +
+            "`parentProjectId`, `minorVersion`, `createRcForce` and `createChecklist` are open unless the catalogue fixes them.",
     )
     @ApiResponse(responseCode = "200", description = "The provisioning status after the request")
     @ApiResponse(responseCode = "403", description = "A failed authorization check")
@@ -47,7 +48,8 @@ class ProvisioningController(
     @ApiResponse(
         responseCode = "422",
         description = "No configuration for the origin, a label that does not pick exactly one template entry, an empty " +
-            "template value, a repository without a branch or with several branches, or a fixed field given a different value",
+            "template value, a repository without a branch or with several branches, a fixed field given a different value, " +
+            "or an open build chain field without a value while the build chain step is enabled",
     )
     @ApiResponse(responseCode = "502", description = "A template zip is missing or unreadable, or vcs-facade failed")
     fun provision(

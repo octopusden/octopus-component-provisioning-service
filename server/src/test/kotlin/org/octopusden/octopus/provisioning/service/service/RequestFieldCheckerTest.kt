@@ -12,13 +12,21 @@ import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.RepositoryRequest
+import org.octopusden.octopus.provisioning.service.configuration.BuildChainSettings
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.springframework.http.HttpStatus
 
 class RequestFieldCheckerTest {
-    private val checker = RequestFieldChecker(ProvisioningConfigurationService(ComponentProvisioningProperties()))
+    private val checker = checker()
     private val url = "ssh://git@git.example.com/team/repo.git"
+    private val fixedAll = BuildChain("Root", "1.0", createRcForce = true, createChecklist = false)
+    private val givenAll = BuildChainRequest("Other", "2.0", createRcForce = false, createChecklist = true)
+
+    private fun checker(enabled: Boolean = false): RequestFieldChecker {
+        val properties = ComponentProvisioningProperties(buildChain = BuildChainSettings(enabled))
+        return RequestFieldChecker(ProvisioningConfigurationService(properties), properties)
+    }
 
     private fun configuration(
         useExisting: Boolean? = null,
@@ -36,6 +44,7 @@ class RequestFieldCheckerTest {
         field: String,
         configuration: ProvisioningConfiguration,
         request: ProvisioningRequest,
+        checker: RequestFieldChecker = this.checker,
     ) {
         val e = assertThrows<ProvisioningException> { checker.check(configuration, request) }
         assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, e.status)
@@ -58,6 +67,59 @@ class RequestFieldCheckerTest {
     fun aDifferentMinorVersionIsInvalid() {
         val request = ProvisioningRequest(buildChain = BuildChainRequest(minorVersion = "2.0"))
         assertInvalid("minorVersion", configuration(buildChain = BuildChain(minorVersion = "1.0")), request)
+    }
+
+    @Test
+    fun aDifferentCreateRcForceIsInvalid() {
+        val request = ProvisioningRequest(buildChain = BuildChainRequest(createRcForce = true))
+        assertInvalid("createRcForce", configuration(buildChain = BuildChain(createRcForce = false)), request)
+    }
+
+    @Test
+    fun aDifferentCreateChecklistIsInvalid() {
+        val request = ProvisioningRequest(buildChain = BuildChainRequest(createChecklist = false))
+        assertInvalid("createChecklist", configuration(buildChain = BuildChain(createChecklist = true)), request)
+    }
+
+    @Test
+    fun aFixedFieldMismatchIsInvalidAlsoWhileTheBuildChainIsEnabled() {
+        val request = ProvisioningRequest(buildChain = BuildChainRequest(minorVersion = "2.0"))
+        val e = assertThrows<ProvisioningException> { checker(enabled = true).check(configuration(buildChain = fixedAll), request) }
+        assertEquals(ErrorCode.INVALID_REQUEST, e.errorCode)
+    }
+
+    @Test
+    fun anOmittedOrEqualFixedFieldIsFineForAllFourFields() {
+        val configuration = configuration(buildChain = fixedAll)
+        val equal = BuildChainRequest("Root", "1.0", createRcForce = true, createChecklist = false)
+        listOf(false, true).forEach { enabled ->
+            assertDoesNotThrow { checker(enabled).check(configuration, ProvisioningRequest()) }
+            assertDoesNotThrow { checker(enabled).check(configuration, ProvisioningRequest(buildChain = equal)) }
+        }
+    }
+
+    @Test
+    fun anOpenFieldWithoutAValueIsInvalidWhileTheBuildChainIsEnabled() {
+        val fields =
+            mapOf(
+                "parentProjectId" to givenAll.copy(parentProjectId = null),
+                "minorVersion" to givenAll.copy(minorVersion = null),
+                "createRcForce" to givenAll.copy(createRcForce = null),
+                "createChecklist" to givenAll.copy(createChecklist = null),
+            )
+        fields.forEach { (field, buildChain) ->
+            val request = ProvisioningRequest(buildChain = buildChain)
+            assertInvalid(field, configuration(), request, checker(enabled = true))
+            assertDoesNotThrow { checker(enabled = false).check(configuration(), request) }
+        }
+    }
+
+    @Test
+    fun anEntryWithoutABuildChainNeedsAllFourFieldsWhileTheBuildChainIsEnabled() {
+        val enabled = checker(enabled = true)
+        assertInvalid("parentProjectId", configuration(), ProvisioningRequest(), enabled)
+        assertDoesNotThrow { enabled.check(configuration(), ProvisioningRequest(buildChain = givenAll)) }
+        assertDoesNotThrow { checker.check(configuration(), ProvisioningRequest()) }
     }
 
     @Test

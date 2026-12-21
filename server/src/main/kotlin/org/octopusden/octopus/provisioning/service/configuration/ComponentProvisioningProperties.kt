@@ -26,6 +26,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class ComponentProvisioningProperties(
     val configurations: List<ProvisioningConfiguration> = emptyList(),
     val allowedTargets: AllowedTargets = AllowedTargets(),
+    val buildChain: BuildChainSettings = BuildChainSettings(),
 ) {
     init {
         val problems = originProblems() + configurations.flatMap { it.problems() }

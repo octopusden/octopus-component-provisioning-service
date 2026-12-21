@@ -20,9 +20,9 @@ class ProvisioningAuthorizer(
 
     /**
      * Checks, in this order, that the caller holds the provisioning permission, that the components registry lets
-     * the caller edit the component, that every repository URL is in an allowed group, and, when given, that the
-     * build chain parent project is allowed. The registry is called only after the permission check, with the
-     * caller's [bearerToken]. [repositoryUrls] is evaluated for the fetched component, after the edit check.
+     * the caller edit the component, and that every repository URL is in an allowed group. The registry is called
+     * only after the permission check, with the caller's [bearerToken]. [repositoryUrls] is evaluated for the fetched
+     * component, after the edit check.
      *
      * @return the component as the registry returned it
      * @throws ProvisioningException with [ErrorCode.FORBIDDEN] when a check fails, or
@@ -32,7 +32,6 @@ class ProvisioningAuthorizer(
         componentId: String,
         bearerToken: String,
         repositoryUrls: (ComponentDetail) -> List<String>,
-        buildChainParentProject: String? = null,
     ): ComponentDetail {
         if (!permissionEvaluator.canProvision()) forbidden("The caller lacks the permission to provision components")
         val component = componentsRegistryClient.getComponent(componentId, bearerToken)
@@ -40,10 +39,18 @@ class ProvisioningAuthorizer(
         repositoryUrls(component).forEach { url ->
             if (repositoryGroup(url) !in allowedGroups) forbidden("Repository '$url' is not in an allowed group")
         }
-        if (buildChainParentProject != null && buildChainParentProject.lowercase() !in allowedParentProjects) {
-            forbidden("Build chain parent project '$buildChainParentProject' is not allowed")
-        }
         return component
+    }
+
+    /**
+     * Checks that [parentProjectId], the build chain parent project in effect, is allowed.
+     *
+     * @throws ProvisioningException with [ErrorCode.FORBIDDEN] when it is not
+     */
+    fun authorizeBuildChainParent(parentProjectId: String) {
+        if (parentProjectId.lowercase() !in allowedParentProjects) {
+            forbidden("Build chain parent project '$parentProjectId' is not allowed")
+        }
     }
 
     /**

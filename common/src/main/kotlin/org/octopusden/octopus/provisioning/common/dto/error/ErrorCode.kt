@@ -11,6 +11,5 @@ enum class ErrorCode {
     REPOSITORY_CONFLICT,
     VCS_FACADE_ERROR,
     FORBIDDEN,
-    NOT_IMPLEMENTED,
     INTERNAL_ERROR,
 }

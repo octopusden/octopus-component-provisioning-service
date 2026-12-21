@@ -20,7 +20,8 @@ Endpoints:
   the other repositories are still reported. A conflict is shown as `conflict` with `detail`, not as 409.
 - `POST /rest/api/1/components/{id}/provisioning` provisions the component, or continues after a failure; it is
   safe to repeat. It authorises the caller, selects the configuration, checks that no fixed field is given a
-  different value, that every repository in the request is one of the component's, and reads every repository. It writes only if none conflicts or cannot be read: it then creates
+  different value (and, while the build chain step is enabled, that every open build chain field is given and that
+  the build chain parent project in effect, the fixed one or else the requested one, is allowed), that every repository in the request is one of the component's, and reads every repository. It writes only if none conflicts or cannot be read: it then creates
   the missing or unfinished repositories. It builds nothing else yet, so the build chain reports `not-started`.
 
 `{id}` is the component's id in the components registry. Every endpoint except
@@ -62,7 +63,8 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `octopus-security.roles` | Role to permission map; by default `ROLE_COMPONENTS_REGISTRY_EDITOR` and `ROLE_COMPONENTS_REGISTRY_TEMPLATE_CREATOR` map to `PROVISION_COMPONENTS`; it must not be empty |
 | `component-provisioning.configurations` | The catalogue: a list of provisioning configurations |
 | `component-provisioning.allowed-targets.repository-groups` | The projects or organisations (the group of a repository SSH URL as vcs-facade resolves it: the path before the repository name, which may be several segments such as `team/sub`, with a leading `scm/` ignored; compared ignoring case) provisioning may create repositories in; empty allows nothing |
-| `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared ignoring case); empty allows nothing |
+| `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared ignoring case); empty allows nothing. Checked only while `component-provisioning.build-chain.enabled` is true |
+| `component-provisioning.build-chain.enabled` | Turns the build chain step on; default `false`. While false, provisioning creates repositories only and the build chain reports `not-started` |
 | `components-registry.url` | Base URL of the components registry (required: startup fails without it); used for the component detail call, made with the caller's token |
 | `vcs-facade.url` | Base URL of vcs-facade (required: startup fails without it) |
 | `artifactory.url` | Base URL of Artifactory, where the template zips are downloaded from |
@@ -70,7 +72,7 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `artifactory.repository` | The Artifactory repository that holds the template zips |
 | `teamcity-automation-service.url` | Base URL of the build chain automation service; declared, not used yet |
 
-Both allowed-targets lists default to empty, so provisioning is refused until they are configured.
+Both allowed-targets lists default to empty, so provisioning is refused until they are configured (the parent project list only matters while the build chain step is enabled).
 
 The catalogue is validated at startup; an invalid one stops the application with a message listing every problem. A catalogue entry looks like this:
 
@@ -94,7 +96,8 @@ component-provisioning:
 The `buildChain` block holds these fields. Leaving out `buildChain` means every build chain field is open.
 
 - **Fixed or open:** `parentProjectId`, `minorVersion`, `createRcForce` and `createChecklist`. When the catalogue sets
-  one, it is fixed and a caller may not give another value; when it is absent, the caller may set it.
+  one, it is fixed and a caller may not give another value; when it is absent, it is open and the caller must give it while
+  the build chain step is enabled (`component-provisioning.build-chain.enabled`).
 - **Catalogue only:** `branchSpec`, `stageOrder` and `extraStages`. They are never open and are not part of the
   resolved view.
 - **`extraStages`** each have a `name`, an optional `template`, a `checkout` (`compile` or `none`, default `none`) and

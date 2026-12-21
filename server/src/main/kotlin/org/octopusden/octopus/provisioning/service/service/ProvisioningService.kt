@@ -9,6 +9,7 @@ import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningS
 import org.octopusden.octopus.provisioning.common.dto.provisioning.RepositoryStatus
 import org.octopusden.octopus.provisioning.service.client.ComponentsRegistryClient
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
+import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.octopusden.octopus.provisioning.service.model.RepositoryInspection
 import org.octopusden.octopus.provisioning.service.model.RepositoryTarget
@@ -24,7 +25,10 @@ class ProvisioningService(
     private val repositoryTargets: RepositoryTargets,
     private val inspector: RepositoryInspector,
     private val provisioner: RepositoryProvisioner,
+    properties: ComponentProvisioningProperties,
 ) {
+    private val buildChainEnabled = properties.buildChain.enabled
+
     /**
      * The state of each repository of the component, as found on it, and of the build chain. Read-only, for any
      * caller the components registry lets read the component: [bearerToken] is the caller's own. A `useExisting` chosen
@@ -69,8 +73,9 @@ class ProvisioningService(
      * Creates the repositories of the component that are still missing or unfinished, using the caller's
      * [bearerToken] for the components registry. Every repository is read, and every template downloaded and
      * filled, before the first one is written, so a conflict or a failure before that creates nothing. A failing
-     * write stops the request; what was created stays, and repeating the request continues. The build chain is not
-     * started yet.
+     * write stops the request; what was created stays, and repeating the request continues. While the build chain
+     * step is enabled, the build chain parent project in effect (the fixed one, else the requested one) must also be
+     * allowed. The build chain is not started yet.
      *
      * @throws ProvisioningException with [HttpStatus.CONFLICT] when a repository conflicts, or
      * [HttpStatus.BAD_GATEWAY] with [ErrorCode.VCS_FACADE_ERROR] when one could not be read
@@ -81,14 +86,14 @@ class ProvisioningService(
         request: ProvisioningRequest,
     ): ProvisioningStatus {
         val component =
-            authorizer.authorize(
-                componentId,
-                bearerToken,
-                { it.vcsEntries().map { entry -> entry.vcsPath }.distinct() },
-                request.buildChain?.parentProjectId,
-            )
+            authorizer.authorize(componentId, bearerToken, { it.vcsEntries().map { entry -> entry.vcsPath }.distinct() })
         val configuration = configurationService.select(component.toOrigin(), request.configurationId)
         requestFieldChecker.check(configuration, request)
+        if (buildChainEnabled) {
+            // the checker has refused an open parent project without a value
+            val parent = configuration.buildChain.parentProjectId ?: request.buildChain?.parentProjectId
+            authorizer.authorizeBuildChainParent(requireNotNull(parent))
+        }
         val targets = repositoryTargets.of(component, configuration, request)
         val inspections = targets.map { inspector.inspect(it, component, configuration) }
         failOnConflictOrUnknown(targets, inspections)

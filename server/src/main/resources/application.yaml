@@ -55,3 +55,6 @@ octopus-security:
 
 component-provisioning:
   configurations: []
+  build-chain:
+    # While false, provisioning creates repositories only and the build chain reports not-started.
+    enabled: false

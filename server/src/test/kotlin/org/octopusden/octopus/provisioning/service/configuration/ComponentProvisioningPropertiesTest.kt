@@ -45,6 +45,20 @@ class ComponentProvisioningPropertiesTest {
     }
 
     @Test
+    fun buildChainIsDisabledByDefault() {
+        runner.run { context ->
+            assertFalse(context.getBean(ComponentProvisioningProperties::class.java).buildChain.enabled)
+        }
+    }
+
+    @Test
+    fun buildChainEnabledBinds() {
+        runner.withPropertyValues("component-provisioning.build-chain.enabled=true").run { context ->
+            assertTrue(context.getBean(ComponentProvisioningProperties::class.java).buildChain.enabled)
+        }
+    }
+
+    @Test
     fun sampleCatalogueBinds() {
         runner.withPropertyValues("spring.config.location=classpath:/sample-catalogue.yaml").run { context ->
             val properties = context.getBean(ComponentProvisioningProperties::class.java)

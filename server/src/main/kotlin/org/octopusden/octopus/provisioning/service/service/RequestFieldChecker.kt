@@ -2,7 +2,9 @@ package org.octopusden.octopus.provisioning.service.service
 
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
+import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningRequest
+import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -10,10 +12,14 @@ import org.springframework.stereotype.Service
 @Service
 class RequestFieldChecker(
     private val configurationService: ProvisioningConfigurationService,
+    properties: ComponentProvisioningProperties,
 ) {
+    private val buildChainEnabled = properties.buildChain.enabled
+
     /**
      * Checks that [request] gives no fixed field of [configuration] a different value: the `useExisting` of a
-     * repository, and the build chain `parentProjectId` and `minorVersion`. A fixed field may be omitted.
+     * repository, and the build chain `parentProjectId`, `minorVersion`, `createRcForce` and `createChecklist`.
+     * A fixed field may be omitted. While the build chain step is enabled, an open build chain field must be given.
      *
      * @throws ProvisioningException with [ErrorCode.INVALID_REQUEST] naming the field
      */
@@ -27,16 +33,21 @@ class RequestFieldChecker(
                 invalid("useExisting of repository ${repository.url} is fixed to $fixed")
             }
         }
-        checkBuildChain("parentProjectId", configuration.buildChain.parentProjectId, request.buildChain?.parentProjectId)
-        checkBuildChain("minorVersion", configuration.buildChain.minorVersion, request.buildChain?.minorVersion)
+        val given = request.buildChain ?: BuildChainRequest()
+        val fixed = configuration.buildChain
+        checkBuildChain("parentProjectId", fixed.parentProjectId, given.parentProjectId)
+        checkBuildChain("minorVersion", fixed.minorVersion, given.minorVersion)
+        checkBuildChain("createRcForce", fixed.createRcForce, given.createRcForce)
+        checkBuildChain("createChecklist", fixed.createChecklist, given.createChecklist)
     }
 
     private fun checkBuildChain(
         field: String,
-        fixed: String?,
-        given: String?,
+        fixed: Any?,
+        given: Any?,
     ) {
         if (fixed != null && given != null && given != fixed) invalid("Build chain $field is fixed to '$fixed'")
+        if (fixed == null && given == null && buildChainEnabled) invalid("Build chain $field is open and must be given")
     }
 
     private fun invalid(message: String): Nothing =

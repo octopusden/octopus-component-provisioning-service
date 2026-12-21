@@ -25,6 +25,7 @@ import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentOrigin
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentOriginType
 import org.octopusden.octopus.provisioning.service.client.dto.VcsEntry
+import org.octopusden.octopus.provisioning.service.configuration.BuildChainSettings
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.octopusden.octopus.provisioning.service.model.RepositoryInspection
@@ -53,17 +54,22 @@ class ProvisioningServiceTest {
         )
     private val selectable = ProvisioningConfiguration(id = "chosen", version = 2, selectable = true)
     private val request = ProvisioningRequest()
+    private val openFields = BuildChainRequest(minorVersion = "1.0", createRcForce = false, createChecklist = true)
     private var authorizerFails = false
     private var authorizedUrls: List<String>? = null
     private var authorizedParent: String? = null
+    private var served = component
 
     private val authorizer =
         mock(ProvisioningAuthorizer::class.java) { invocation ->
             if (authorizerFails) throw forbidden
+            if (invocation.method.name == "authorizeBuildChainParent") {
+                authorizedParent = invocation.arguments[0] as String
+                return@mock null
+            }
             @Suppress("UNCHECKED_CAST")
             authorizedUrls = (invocation.arguments[2] as (ComponentDetail) -> List<String>)(component)
-            authorizedParent = invocation.arguments[3] as String?
-            component
+            served
         }
     private val registry = mock(ComponentsRegistryClient::class.java)
     private val targets = mock(RepositoryTargets::class.java)
@@ -71,16 +77,21 @@ class ProvisioningServiceTest {
     private val provisioner = mock(RepositoryProvisioner::class.java)
     private val configurationService =
         ProvisioningConfigurationService(ComponentProvisioningProperties(configurations = listOf(configuration, selectable)))
-    private val service =
-        ProvisioningService(
+    private val service = serviceWith(enabled = false)
+
+    private fun serviceWith(enabled: Boolean): ProvisioningService {
+        val properties = ComponentProvisioningProperties(buildChain = BuildChainSettings(enabled))
+        return ProvisioningService(
             authorizer,
             registry,
             configurationService,
-            RequestFieldChecker(configurationService),
+            RequestFieldChecker(configurationService, properties),
             targets,
             inspector,
             provisioner,
+            properties,
         )
+    }
 
     private fun target(url: String) = RepositoryTarget(url, "main", false, null)
 
@@ -131,12 +142,46 @@ class ProvisioningServiceTest {
     }
 
     @Test
-    fun authorisesWithTheUrlsOfTheComponentAndTheRequestedParentProject() {
+    fun authorisesWithTheUrlsOfTheComponent() {
         plan()
-        service.provision("id-1", "token", ProvisioningRequest(buildChain = BuildChainRequest(parentProjectId = "Root")))
+        service.provision("id-1", "token", request)
         assertEquals(listOf(urlA, urlB), authorizedUrls)
-        assertEquals("Root", authorizedParent)
         assertEquals("token", calls(authorizer, "authorize").single().arguments[1])
+    }
+
+    @Test
+    fun withTheBuildChainEnabledTheFixedParentProjectIsAuthorisedEvenWhenTheRequestGivesNone() {
+        val asked = ProvisioningRequest(buildChain = openFields)
+        plan(asked = asked)
+        serviceWith(enabled = true).provision("id-1", "token", asked)
+        assertEquals("Root", authorizedParent)
+    }
+
+    @Test
+    fun withTheBuildChainEnabledAnOpenParentProjectIsTheRequestedOne() {
+        val asked = ProvisioningRequest(configurationId = "chosen", buildChain = openFields.copy(parentProjectId = "Requested"))
+        served = component.copy(origin = null)
+        `when`(targets.of(served, selectable, asked)).thenReturn(emptyList())
+        serviceWith(enabled = true).provision("id-1", "token", asked)
+        assertEquals("Requested", authorizedParent)
+    }
+
+    @Test
+    fun withTheBuildChainEnabledAnOpenFieldWithoutAValueIsInvalidBeforeAnyInspection() {
+        assertProblem(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST) {
+            serviceWith(enabled = true).provision("id-1", "token", request)
+        }
+        verifyNoInteractions(targets, inspector, provisioner)
+    }
+
+    @Test
+    fun withTheBuildChainDisabledTheParentProjectIsNeverAuthorised() {
+        val asked = ProvisioningRequest(buildChain = BuildChainRequest(parentProjectId = "Root"))
+        plan(asked = asked)
+        service.provision("id-1", "token", asked)
+        plan()
+        service.provision("id-1", "token", request)
+        assertEquals(0, calls(authorizer, "authorizeBuildChainParent").size)
     }
 
     @Test
@@ -158,10 +203,11 @@ class ProvisioningServiceTest {
                 noOriginAuthorizer,
                 registry,
                 configurationService,
-                RequestFieldChecker(configurationService),
+                RequestFieldChecker(configurationService, ComponentProvisioningProperties()),
                 targets,
                 inspector,
                 provisioner,
+                ComponentProvisioningProperties(),
             ).provision("id-1", "token", asked)
         assertEquals("chosen", status.configurationId)
         assertEquals(2, status.configurationVersion)

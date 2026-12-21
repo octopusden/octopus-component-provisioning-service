@@ -39,10 +39,7 @@ class ProvisioningAuthorizerTest {
         assertEquals(ErrorCode.FORBIDDEN, e.errorCode)
     }
 
-    private fun ProvisioningAuthorizer.authorize(
-        urls: List<String> = listOf(url),
-        parentProject: String? = null,
-    ) = authorize("c1", "token", { urls }, parentProject)
+    private fun ProvisioningAuthorizer.authorize(urls: List<String> = listOf(url)) = authorize("c1", "token", { urls })
 
     @Test
     fun withoutThePermissionNothingIsCalledOnTheRegistry() {
@@ -109,24 +106,32 @@ class ProvisioningAuthorizerTest {
 
     @Test
     fun aParentProjectNotOnTheListIsForbidden() {
-        assertForbidden { authorizer().authorize(parentProject = "Other") }
+        assertForbidden { authorizer().authorizeBuildChainParent("Other") }
+        assertForbidden { authorizer(parentProjects = emptyList()).authorizeBuildChainParent("Root") }
     }
 
     @Test
-    fun theParentProjectIsNotCheckedWhenNoneIsGiven() {
+    fun aParentProjectOnTheListIsAllowed() {
+        authorizer().authorizeBuildChainParent("Root")
+    }
+
+    @Test
+    fun authorizeDoesNotCheckAParentProject() {
         authorizer(parentProjects = emptyList()).authorize()
     }
 
     @Test
     fun groupsAndParentProjectsMatchIgnoringCase() {
         val urls = listOf(url, "git@host:Group/repo.git", "ssh://git@host:7999/gROUP/r.git")
-        authorizer(parentProjects = listOf("ROOT")).authorize(urls, "root")
+        val authorizer = authorizer(parentProjects = listOf("ROOT"))
+        authorizer.authorize(urls)
+        authorizer.authorizeBuildChainParent("root")
     }
 
     @Test
     fun allChecksPassingReturnsTheComponent() {
         val component = ComponentDetail("c1", "comp", canEdit = true)
-        assertSame(component, authorizer(component = component).authorize(parentProject = "Root"))
+        assertSame(component, authorizer(component = component).authorize())
     }
 
     @Test
