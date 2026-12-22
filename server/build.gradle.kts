@@ -61,6 +61,7 @@ dependencies {
         )}",
     )
     implementation("org.octopusden.octopus.vcsfacade:client:${project.property("vcs-facade.version")}")
+    implementation("org.octopusden.octopus.teamcity-automation-service:client:${project.property("teamcity-automation.version")}")
     implementation("org.apache.commons:commons-compress:${project.property("commons-compress.version")}")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")

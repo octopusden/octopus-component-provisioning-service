@@ -92,7 +92,7 @@ Provisioning adds these parts behind a provisioning API. Built: the authorizatio
 - **Coordinator** (`ProvisioningService`: repositories built, the build chain later): runs the steps in order, repositories first, then the build chain; stops on a conflict and never rolls a step back. A caller retries by repeating the request.
 - **Status Reader** (`ProvisioningService.getStatus` with `RepositoryInspector`, built for repositories): reads the state of each created resource and interprets the marker the service left on it.
 
-They call, with the caller's token, the components registry; with a technical account (HTTP Basic auth through the gateway, which turns it into a Bearer token), vcs-facade (through `VcsFacadeRepositoryClient`, which turns its answers into `ProvisioningException`s) and, later, the build chain automation service; and, with a bearer token, Artifactory for the template zips.
+They call, with the caller's token, the components registry; with a technical account (HTTP Basic auth through the gateway, which turns it into a Bearer token), vcs-facade (through `VcsFacadeRepositoryClient`, which turns its answers into `ProvisioningException`s) and, later, the build chain automation service (through `TeamcityAutomationClient`, which turns its answers into `ProvisioningException`s and is not called yet); and, with a bearer token, Artifactory for the template zips.
 
 ## Inside the server
 
@@ -105,7 +105,7 @@ org.octopusden.octopus.provisioning.service
 │                    RequestFieldChecker (a fixed field given a different value is a 422), TemplateFiller (fills a template zip), RepositoryTargets (which repositories and what each
 │                    should be), TemplateSelector (picks the template and its values), RepositoryInspector (classifies
 │                    a repository from vcs-facade's state, read-only), RepositoryProvisioner (prepares the filled template of a repository, then creates it)
-├── client/          calls to other services: ComponentsRegistryClient, ArtifactoryTemplateClient, VcsFacadeRepositoryClient
+├── client/          calls to other services: ComponentsRegistryClient, ArtifactoryTemplateClient, VcsFacadeRepositoryClient, TeamcityAutomationClient
 │   └── dto/         the registry's response types: ComponentDetail, ComponentConfiguration, VcsEntry, ComponentOrigin, ComponentOriginType
 ├── security/        the caller's permissions, on octopus-security-common: ProvisioningPermissionEvaluator
 ├── model/           plain domain value types: ProvisioningMarker, RepositoryTarget, TemplateSelection, RepositoryInspection
