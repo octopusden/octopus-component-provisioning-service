@@ -7,17 +7,12 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.mockito.Mockito.mock
 import org.octopusden.octopus.provisioning.service.ComponentProvisioningServiceApplication
-import org.octopusden.octopus.teamcityautomationservice.client.TeamcityAutomationServiceClient
 import org.springframework.boot.builder.SpringApplicationBuilder
-import org.springframework.context.ApplicationContextInitializer
 import org.springframework.context.ConfigurableApplicationContext
-import org.springframework.context.support.GenericApplicationContext
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.function.Supplier
 
 /**
  * Starts the application with the Config Server client enabled against a stub that answers 503 to the
@@ -28,7 +23,6 @@ class ConfigServerRetryTest {
     private val requests = CopyOnWriteArrayList<String>()
     private val responses = CopyOnWriteArrayList<Int>()
     private val counter = AtomicInteger()
-    private val standIn = mock(TeamcityAutomationServiceClient::class.java)
     private lateinit var server: HttpServer
     private var context: ConfigurableApplicationContext? = null
 
@@ -96,12 +90,7 @@ class ConfigServerRetryTest {
     fun startupSurvivesTransientConfigServerFailures() {
         context =
             SpringApplicationBuilder(ComponentProvisioningServiceApplication::class.java)
-                // no client bean is configured yet, so the context needs a stand-in
-                .initializers(
-                    ApplicationContextInitializer<GenericApplicationContext> {
-                        it.registerBean(TeamcityAutomationServiceClient::class.java, Supplier { standIn })
-                    },
-                ).run(
+                .run(
                     // The test bootstrap.yml shadows the main one, so the name and retry settings are given here.
                     "--spring.application.name=component-provisioning-service",
                     "--spring.cloud.bootstrap.enabled=true",

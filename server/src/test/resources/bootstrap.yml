@@ -9,6 +9,9 @@ components-registry:
 vcs-facade:
   url: http://localhost:0
 
+teamcity-automation-service:
+  url: http://localhost:0
+
 technical-account:
   username: test-user
   password: test-password

@@ -20,12 +20,10 @@ import org.octopusden.cloud.commons.security.client.AuthServerClient
 import org.octopusden.cloud.commons.security.config.AuthClientProperties
 import org.octopusden.cloud.commons.security.config.AuthServerProperties
 import org.octopusden.octopus.provisioning.service.ComponentProvisioningServiceApplication
-import org.octopusden.octopus.teamcityautomationservice.client.TeamcityAutomationServiceClient
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
-import org.springframework.test.context.bean.override.mockito.MockitoBean
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.http.HttpClient
@@ -45,10 +43,6 @@ import java.util.concurrent.CopyOnWriteArrayList
     classes = [ComponentProvisioningServiceApplication::class],
 )
 class SecurityCommonIntegrationTest {
-    // no client bean is configured yet, so the context needs a stand-in
-    @MockitoBean
-    private lateinit var teamcityAutomationServiceClient: TeamcityAutomationServiceClient
-
     @Value("\${local.server.port}")
     private var port: Int = 0
 

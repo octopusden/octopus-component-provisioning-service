@@ -36,9 +36,12 @@ management:
 # The vcs-facade base URL is required at startup.
 # vcs-facade:
 #   url: https://vcs-facade.example.com
+# The teamcity-automation-service base URL (the gateway route) is required at startup.
+# teamcity-automation-service:
+#   url: https://teamcity-automation-service.example.com
 # The technical account for vcs-facade and teamcity-automation-service comes from the environment (Vault):
 # technical-account.username / password, both required at startup. It is sent as HTTP Basic auth through
-# the gateway, which turns it into a Bearer token. Only vcs-facade uses it so far.
+# the gateway, which turns it into a Bearer token.
 # technical-account:
 #   username: ...
 #   password: ...
