@@ -20,8 +20,8 @@ class BuildChainProvisioner(
     /**
      * Creates the build chain of [component] in teamcity-automation from [buildChain], the build chain of
      * [configuration] with its open fields filled (see [filledFrom]); [configuration] is recorded on the chain.
-     * Call it only for a chain that was read as not started. A create is not repeated: the failures of
-     * teamcity-automation propagate unchanged.
+     * Call it only for a chain that was read as not started. A failed create is not retried here:
+     * the failures of [TeamcityAutomationClient] propagate unchanged.
      */
     fun create(
         component: ComponentDetail,

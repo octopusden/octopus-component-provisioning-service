@@ -28,7 +28,7 @@ class TeamcityAutomationClient(
         parentProjectId: String,
     ): BuildChainStateDTO = translateFailures { client.getBuildChainState(componentId, minorVersion, component, parentProjectId) }
 
-    /** Creates the build chain once: a create is not idempotent, so a failed call is never repeated. */
+    /** Creates the build chain. A create is not idempotent, so this method does not retry a failed call. */
     fun create(request: CreateBuildChainRequest): BuildChainDTO = translateFailures { client.createBuildChain(request) }
 
     // IllegalStateException is what the client's error decoder throws for an error code it does not know.

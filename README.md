@@ -206,8 +206,11 @@ only when it is `not-started`; it then reports `done`. The configuration it was 
 - `unknown`: an open field has no value, teamcity-automation-service failed, or it reported a state this service does
   not know; `detail` says which. Provisioning answers 502 when it cannot read the chain.
 
-After a 502 from the create, for example on a gateway timeout, the chain may still be being created, so check the status
-before treating it as failed: it shows `conflict` while the chain is incomplete and `done` once it is complete.
+After a 502 from the create, for example on a gateway timeout, the create may still be running, so wait and check the
+status before treating it as failed. It can show `not-started` until the TeamCity project exists, then `conflict` while
+the chain is incomplete, then `done`. Repeating the request too early, with the same `minorVersion`, cannot create a
+second chain, as both creates use the same project id, but one of the two may answer 409. If the other open fields
+differ between the two requests, the chain may get the values of either.
 
 The catalogue is refused at startup if the longest marker it can produce (the longest `gav`, including those under
 `byLabel`) does not fit in 255 characters.

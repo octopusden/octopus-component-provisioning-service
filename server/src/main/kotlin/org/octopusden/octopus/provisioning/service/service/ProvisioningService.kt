@@ -109,10 +109,11 @@ class ProvisioningService(
      * before the first write, so a conflict or a failure before that creates nothing. The repositories are written
      * first, then the build chain, and only when it was read as not started: a finished or existing one is left alone
      * and reported as found. A failing write stops the request; what was created stays, and repeating the request
-     * continues. The build chain is created once: when that fails the repositories stay, and after a partly created
-     * chain the next request finds it incomplete, which is a conflict for an operator to resolve. While the build chain
-     * step is enabled, the build chain parent project in effect (the fixed one, else the requested one) must also be
-     * allowed. While it is disabled the build chain is neither read nor created and is reported `NOT_STARTED`.
+     * continues. One request sends at most one create for the build chain: when that fails the repositories stay, and a
+     * repeated request creates the chain only if it still reads it as not started. After a partly created chain the next
+     * request finds it incomplete, which is a conflict for an operator to resolve. While the build chain step is
+     * enabled, the build chain parent project in effect (the fixed one, else the requested one) must also be allowed.
+     * While it is disabled the build chain is neither read nor created and is reported `NOT_STARTED`.
      *
      * A write failure throws, so the build chain is only reached when every repository is done or existing.
      *
