@@ -2,6 +2,7 @@ package org.octopusden.octopus.provisioning.service.service
 
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
+import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainStatus
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningState
@@ -11,6 +12,7 @@ import org.octopusden.octopus.provisioning.service.client.ComponentsRegistryClie
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
+import org.octopusden.octopus.provisioning.service.model.BuildChainInspection
 import org.octopusden.octopus.provisioning.service.model.RepositoryInspection
 import org.octopusden.octopus.provisioning.service.model.RepositoryTarget
 import org.springframework.http.HttpStatus
@@ -24,6 +26,7 @@ class ProvisioningService(
     private val requestFieldChecker: RequestFieldChecker,
     private val repositoryTargets: RepositoryTargets,
     private val inspector: RepositoryInspector,
+    private val buildChainInspector: BuildChainInspector,
     private val provisioner: RepositoryProvisioner,
     properties: ComponentProvisioningProperties,
 ) {
@@ -35,12 +38,18 @@ class ProvisioningService(
      * when provisioning is not remembered, so such a repository shows what is found on it. A repository whose template
      * cannot be selected is `UNKNOWN` with the reason; the others are still reported.
      *
+     * The build chain is read only while the build chain step is enabled, else it is `NOT_STARTED` and
+     * teamcity-automation is not called. Its parent project and minor version are the fixed ones of the configuration,
+     * else those of [buildChain]; a fixed value wins over a different one given. When either is missing or blank the
+     * chain is `UNKNOWN` with the missing fields named, and teamcity-automation is not called.
+     *
      * @throws ProvisioningException with [ErrorCode.CONFIGURATION_NOT_FOUND] when there is no configuration for the
      * origin of the component, or without an origin
      */
     fun getStatus(
         componentId: String,
         bearerToken: String,
+        buildChain: BuildChainRequest = BuildChainRequest(),
     ): ProvisioningStatus {
         val component = componentsRegistryClient.getComponent(componentId, bearerToken)
         val configuration = configurationService.select(component.toOrigin())
@@ -54,9 +63,33 @@ class ProvisioningService(
                     val inspection = inspectOrUnknown(target, component, configuration)
                     RepositoryStatus(target.url, inspection.state, inspection.detail)
                 },
-            buildChain = BuildChainStatus(ProvisioningState.NOT_STARTED),
+            buildChain = inspectBuildChain(component, configuration, buildChain).let { BuildChainStatus(it.state, it.detail) },
         )
     }
+
+    private fun inspectBuildChain(
+        component: ComponentDetail,
+        configuration: ProvisioningConfiguration,
+        requested: BuildChainRequest,
+    ): BuildChainInspection {
+        if (!buildChainEnabled) return BuildChainInspection(ProvisioningState.NOT_STARTED)
+        val parent = effectiveParent(configuration, requested)?.takeIf { it.isNotBlank() }
+        val minorVersion = (configuration.buildChain.minorVersion ?: requested.minorVersion)?.takeIf { it.isNotBlank() }
+        val missing = listOfNotNull("parentProjectId".takeIf { parent == null }, "minorVersion".takeIf { minorVersion == null })
+        if (parent == null || minorVersion == null) {
+            return BuildChainInspection(
+                ProvisioningState.UNKNOWN,
+                "The build chain cannot be read without ${missing.joinToString(" and ")}: " +
+                    "the configuration leaves it open and the request gives none",
+            )
+        }
+        return buildChainInspector.inspect(component, configuration, parent, minorVersion)
+    }
+
+    private fun effectiveParent(
+        configuration: ProvisioningConfiguration,
+        request: BuildChainRequest?,
+    ) = configuration.buildChain.parentProjectId ?: request?.parentProjectId
 
     private fun inspectOrUnknown(
         target: RepositoryTarget,
@@ -91,7 +124,7 @@ class ProvisioningService(
         requestFieldChecker.check(configuration, request)
         if (buildChainEnabled) {
             // the checker has refused an open parent project without a value
-            val parent = configuration.buildChain.parentProjectId ?: request.buildChain?.parentProjectId
+            val parent = effectiveParent(configuration, request.buildChain)
             authorizer.authorizeBuildChainParent(requireNotNull(parent))
         }
         val targets = repositoryTargets.of(component, configuration, request)

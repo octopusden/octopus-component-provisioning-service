@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
+import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningRequest
 import org.octopusden.octopus.provisioning.common.dto.provisioning.ProvisioningStatus
 import org.octopusden.octopus.provisioning.service.service.ProvisioningService
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
@@ -32,8 +34,18 @@ class ProvisioningController(
     fun getStatus(
         @Parameter(description = "The component's id in the components registry")
         @PathVariable id: String,
+        @Parameter(
+            description = "The build chain parent project. Only needed when the configuration leaves it open; " +
+                "without it the build chain is `unknown`. A value the configuration fixes wins over this one.",
+        )
+        @RequestParam(required = false) parentProjectId: String?,
+        @Parameter(
+            description = "The minor version of the build chain. Only needed when the configuration leaves it open; " +
+                "without it the build chain is `unknown`. A value the configuration fixes wins over this one.",
+        )
+        @RequestParam(required = false) minorVersion: String?,
         @AuthenticationPrincipal jwt: Jwt,
-    ): ProvisioningStatus = service.getStatus(id, jwt.tokenValue)
+    ): ProvisioningStatus = service.getStatus(id, jwt.tokenValue, BuildChainRequest(parentProjectId, minorVersion))
 
     @PostMapping
     @Operation(

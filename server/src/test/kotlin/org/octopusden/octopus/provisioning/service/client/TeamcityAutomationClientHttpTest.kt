@@ -11,8 +11,10 @@ import org.octopusden.octopus.provisioning.service.configuration.TeamcityAutomat
 import org.octopusden.octopus.provisioning.service.configuration.TeamcityAutomationServiceProperties
 import org.octopusden.octopus.provisioning.service.configuration.TechnicalAccountProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainMarkerDTO
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.BuildChainState
 import org.octopusden.octopus.teamcityautomationservice.client.common.dto.CreateBuildChainRequest
+import org.octopusden.octopus.teamcityautomationservice.client.common.dto.OlderChainDTO
 import org.octopusden.octopus.teamcityautomationservice.client.impl.ClassicTeamcityAutomationServiceClient
 import org.springframework.http.HttpStatus
 import java.net.InetSocketAddress
@@ -82,6 +84,33 @@ class TeamcityAutomationClientHttpTest {
         assertEquals(basicHeader, authorization)
         assertEquals("Parent_comp_1_2", state.projectId)
         assertEquals(BuildChainState.ABSENT, state.state)
+    }
+
+    @Test
+    fun `getState decodes a complete chain with its parent and marker`() {
+        val json =
+            """{"projectId":"Parent_comp_1_2","state":"COMPLETE","parentProjectId":"Parent",""" +
+                """"marker":{"componentId":"$componentId","minorVersion":"1.2","parentProjectId":"Parent",""" +
+                """"provisioningConfiguration":"solution@3"}}"""
+
+        val state = client(200, json).getState(componentId, "1.2", "comp", "Parent")
+
+        assertEquals(BuildChainState.COMPLETE, state.state)
+        assertEquals("Parent", state.parentProjectId)
+        assertEquals(BuildChainMarkerDTO(componentId, "1.2", "Parent", "solution@3"), state.marker)
+        assertTrue(state.olderChains.isEmpty())
+    }
+
+    @Test
+    fun `getState decodes the older chains of an absent chain`() {
+        val json =
+            """{"projectId":"Parent_comp_1_2","state":"ABSENT",""" +
+                """"olderChains":[{"projectId":"Old_comp_1_1","parentProjectId":"Old"}]}"""
+
+        val state = client(200, json).getState(componentId, "1.2", "comp", "Parent")
+
+        assertEquals(BuildChainState.ABSENT, state.state)
+        assertEquals(listOf(OlderChainDTO("Old_comp_1_1", "Old")), state.olderChains)
     }
 
     @Test

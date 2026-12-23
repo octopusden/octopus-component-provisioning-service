@@ -124,7 +124,23 @@ class ProvisioningControllerTest {
             .andExpect(jsonPath("$.repositories[0].state").value("conflict"))
             .andExpect(jsonPath("$.repositories[0].detail").value("foreign"))
             .andExpect(jsonPath("$.buildChain.state").value("not-started"))
-        verify(service).getStatus("c-1", "abc")
+        verify(service).getStatus("c-1", "abc", BuildChainRequest())
+    }
+
+    @Test
+    fun statusPassesTheBuildChainQueryParametersToTheService() {
+        `when`(service.getStatus("c-1", "abc", BuildChainRequest("Root_Team", "1.2"))).thenReturn(ProvisioningStatus("c-1"))
+        mockMvc
+            .perform(get(provisioningUrl).param("parentProjectId", "Root_Team").param("minorVersion", "1.2").with(tokenJwt("abc")))
+            .andExpect(status().isOk)
+        verify(service).getStatus("c-1", "abc", BuildChainRequest("Root_Team", "1.2"))
+    }
+
+    @Test
+    fun statusWithoutTheQueryParametersPassesNoBuildChainValues() {
+        `when`(service.getStatus("c-1", "abc", BuildChainRequest())).thenReturn(ProvisioningStatus("c-1"))
+        mockMvc.perform(get(provisioningUrl).with(tokenJwt("abc"))).andExpect(status().isOk)
+        verify(service).getStatus("c-1", "abc", BuildChainRequest())
     }
 
     @Test

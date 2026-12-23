@@ -2,7 +2,7 @@
 
 Serves the provisioning-configuration catalogue: for each kind of component, which repository templates,
 build chain options and extra stages it gets when it is provisioned. It also provisions the repositories of a
-component and reports their state. The build chain is not built yet, so it reports `not-started`.
+component and reports their state, and that of its build chain. The build chain is not built yet.
 
 Endpoints:
 
@@ -14,15 +14,19 @@ Endpoints:
   configuration answers 422.
 - `GET /rest/api/1/components/{id}/provisioning` returns the provisioning status of a component. Any authenticated
   user may call it. It is read-only and there is no database: the state of each repository comes from the marker on it
-  (see below), and the build chain reports `not-started`. A repository chosen as `useExisting` when provisioning is not
+  (see below). While `component-provisioning.build-chain.enabled` is true, the build chain state is read from
+  teamcity-automation-service (see "The build chain state" below); while it is false, the build chain reports
+  `not-started` and teamcity-automation-service is not called. The optional query parameters `parentProjectId` and
+  `minorVersion` give the build chain fields the configuration leaves open; a value the configuration fixes wins over
+  a different one given. Without a value for an open field the build chain is `unknown`. A repository chosen as `useExisting` when provisioning is not
   remembered, so it shows what is found on it. A component without an origin answers 422, as does an origin with no
   configuration. A repository whose template cannot be selected is shown as `unknown`, with the reason in `detail`;
-  the other repositories are still reported. A conflict is shown as `conflict` with `detail`, not as 409.
+  the other repositories are still reported. A conflict, of a repository or of the build chain, is shown as `conflict` with `detail`, not as 409.
 - `POST /rest/api/1/components/{id}/provisioning` provisions the component, or continues after a failure; it is
   safe to repeat. It authorises the caller, selects the configuration, checks that no fixed field is given a
   different value (and, while the build chain step is enabled, that every open build chain field is given and that
   the build chain parent project in effect, the fixed one or else the requested one, is allowed), that every repository in the request is one of the component's, and reads every repository. It writes only if none conflicts or cannot be read: it then creates
-  the missing or unfinished repositories. It builds nothing else yet, so the build chain reports `not-started`.
+  the missing or unfinished repositories. It builds no build chain yet, so the build chain it reports is `not-started`.
 
 `{id}` is the component's id in the components registry. Every endpoint except
 `/actuator/**` and the Swagger UI needs a valid Keycloak bearer token. Any authenticated user may read the
@@ -64,7 +68,7 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `component-provisioning.configurations` | The catalogue: a list of provisioning configurations |
 | `component-provisioning.allowed-targets.repository-groups` | The projects or organisations (the group of a repository SSH URL as vcs-facade resolves it: the path before the repository name, which may be several segments such as `team/sub`, with a leading `scm/` ignored; compared ignoring case) provisioning may create repositories in; empty allows nothing |
 | `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared ignoring case); empty allows nothing. Checked only while `component-provisioning.build-chain.enabled` is true |
-| `component-provisioning.build-chain.enabled` | Turns the build chain step on; default `false`. While false, provisioning creates repositories only and the build chain reports `not-started` |
+| `component-provisioning.build-chain.enabled` | Turns the build chain step on; default `false`. While false, provisioning creates repositories only and the status reports the build chain as `not-started` without calling teamcity-automation-service. While true, the status reads the build chain state |
 | `components-registry.url` | Base URL of the components registry (required: startup fails without it); used for the component detail call, made with the caller's token |
 | `vcs-facade.url` | Base URL of vcs-facade (required: startup fails without it) |
 | `artifactory.url` | Base URL of Artifactory, where the template zips are downloaded from |
@@ -170,6 +174,23 @@ anything it was given has changed. The marker is the reference from then on, not
   the template or a parameter value now differs from what the marker records, which is a conflict and nothing is pushed;
 - a repository with another description, or none, was not created for this component: the answer is 409 with the
   root commit's marker in the detail, and nothing is written. The caller may choose `useExisting` for it.
+
+#### The build chain state
+
+While the build chain step is enabled, the status asks teamcity-automation-service for the build chain of the
+component under the parent project and minor version in effect (the fixed ones of the configuration, else the ones
+given as query parameters). The configuration it was
+created from is recorded on it as `<configuration id>@<version>`, for example `solution@3`.
+
+- `not-started`: there is no such chain and no older one.
+- `existing`: there is no such chain, but older ones exist; their project ids are in `detail`.
+- `done`: the chain is complete, was made for this component and minor version, is now under the parent project
+  (compared ignoring case) and records the configuration id of the selected configuration. The version is not
+  compared, so a finished chain stays `done` when the catalogue version is bumped.
+- `conflict`: the chain is complete but differs in one of those, or is incomplete (without a marker of this service, or
+  its creation did not finish); `detail` says what was found and what was expected.
+- `unknown`: an open field has no value, teamcity-automation-service failed, or it reported a state this service does
+  not know; `detail` says which.
 
 The catalogue is refused at startup if the longest marker it can produce (the longest `gav`, including those under
 `byLabel`) does not fit in 255 characters.
