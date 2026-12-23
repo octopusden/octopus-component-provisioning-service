@@ -1,6 +1,8 @@
 package org.octopusden.octopus.provisioning.service.client
 
 import feign.FeignException
+import feign.Request
+import feign.RetryableException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -21,9 +23,11 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.dto.Create
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ForbiddenException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.PartiallyCreatedException
+import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UpstreamException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.ValidationException
 import org.springframework.http.HttpStatus
+import java.net.SocketTimeoutException
 import java.util.UUID
 
 class TeamcityAutomationClientTest {
@@ -104,6 +108,25 @@ class TeamcityAutomationClientTest {
     @Test
     fun validationAnswersBadGateway() {
         assertBadGateway(failureOfCreate(ValidationException("bad")), "bad")
+    }
+
+    @Test
+    fun unsupportedComponentAnswersUnprocessableEntityWithItsMessage() {
+        val e = failureOfCreate(UnsupportedComponentException("no build system", null))
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, e.status)
+        assertEquals(ErrorCode.INVALID_REQUEST, e.errorCode)
+        assertEquals("no build system", e.message)
+    }
+
+    @Test
+    fun readTimeoutAnswersBadGatewayAndTheCreateIsCalledOnce() {
+        val feignRequest = Request.create(Request.HttpMethod.POST, "http://localhost/rest/api/1/build-chains", emptyMap(), null, null, null)
+        val cause = SocketTimeoutException("Read timed out")
+        val timeout = RetryableException(-1, "Read timed out", Request.HttpMethod.POST, cause, null as Long?, feignRequest)
+
+        assertBadGateway(failureOfCreate(timeout), "Read timed out")
+        verify(upstream, times(1)).createBuildChain(request)
     }
 
     @Test

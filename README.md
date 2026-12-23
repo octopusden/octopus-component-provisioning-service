@@ -27,13 +27,19 @@ Endpoints:
   different value (and, while the build chain step is enabled, that every open build chain field is given, a blank
   string not counting as given and a minor version limited to letters, digits and dots, and that the build chain parent project in effect, the fixed one or else the requested
   one, is allowed), that every repository in the request is one of the component's, and reads every repository.
-  While `component-provisioning.build-chain.enabled` is true it also reads the build chain, with the values in effect.
+  While `component-provisioning.build-chain.enabled` is true it also reads the build chain, with the values in effect,
+  and first checks with vcs-facade that every repository chosen as `useExisting` exists, whatever its description or
+  content: one that does not answers 422 naming its URL, and one that cannot be read answers 502, so a chain is never
+  created on a repository that is not there. While the setting is false such a repository is not read, and the status
+  never reads it.
   It writes only if neither a repository nor the build chain conflicts or cannot be read (409 or 502): it then creates
   the missing or unfinished repositories and, once they are done, the build chain, unless that is already `done` or
   `existing`, which are left alone and reported as found. While the setting is false the build chain is neither read
   nor created and is reported `not-started`. If creating the chain fails, the repositories stay and repeating the
   request does not touch them again; if the chain was created only partly, the next request finds it incomplete and
-  answers 409, for an operator to resolve.
+  answers 409, for an operator to resolve. A component whose build system or VCS roots teamcity-automation-service
+  cannot turn into a chain answers 422 from the create; this is only found when the chain is created, so its
+  repositories already exist by then, and repeating the request does not help.
 
 `{id}` is the component's id in the components registry. Every endpoint except
 `/actuator/**` and the Swagger UI needs a valid Keycloak bearer token. Any authenticated user may read the
@@ -199,6 +205,9 @@ only when it is `not-started`; it then reports `done`. The configuration it was 
   create that failed part-way leaves such an incomplete chain, which an operator must resolve before a request can go on.
 - `unknown`: an open field has no value, teamcity-automation-service failed, or it reported a state this service does
   not know; `detail` says which. Provisioning answers 502 when it cannot read the chain.
+
+After a 502 from the create, for example on a gateway timeout, the chain may still be being created, so check the status
+before treating it as failed: it shows `conflict` while the chain is incomplete and `done` once it is complete.
 
 The catalogue is refused at startup if the longest marker it can produce (the longest `gav`, including those under
 `byLabel`) does not fit in 255 characters.

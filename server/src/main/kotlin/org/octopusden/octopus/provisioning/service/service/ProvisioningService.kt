@@ -102,20 +102,25 @@ class ProvisioningService(
 
     /**
      * Creates the repositories of the component that are still missing or unfinished and, while the build chain step
-     * is enabled, its build chain, using the caller's [bearerToken] for the components registry. Every repository and
-     * the build chain are read, and every template downloaded and filled, before the first write, so a conflict or a
-     * failure before that creates nothing. The repositories are written first, then the build chain, and only when it
-     * was read as not started: a finished or existing one is left alone and reported as found. A failing write stops
-     * the request; what was created stays, and repeating the request continues. The build chain is created once: when
-     * that fails the repositories stay, and after a partly created chain the next request finds it incomplete, which
-     * is a conflict for an operator to resolve. While the build chain step is enabled, the build chain parent project
-     * in effect (the fixed one, else the requested one) must also be allowed. While it is disabled the build chain is
-     * neither read nor created and is reported `NOT_STARTED`.
+     * is enabled, its build chain, using the caller's [bearerToken] for the components registry. While the build chain
+     * step is enabled, a `useExisting` repository is read from vcs-facade first and must be there, whatever its marker
+     * or content, so a chain is never created on a repository that does not exist; while it is disabled such a
+     * repository is not read. Every repository and the build chain are read, and every template downloaded and filled,
+     * before the first write, so a conflict or a failure before that creates nothing. The repositories are written
+     * first, then the build chain, and only when it was read as not started: a finished or existing one is left alone
+     * and reported as found. A failing write stops the request; what was created stays, and repeating the request
+     * continues. The build chain is created once: when that fails the repositories stay, and after a partly created
+     * chain the next request finds it incomplete, which is a conflict for an operator to resolve. While the build chain
+     * step is enabled, the build chain parent project in effect (the fixed one, else the requested one) must also be
+     * allowed. While it is disabled the build chain is neither read nor created and is reported `NOT_STARTED`.
      *
      * A write failure throws, so the build chain is only reached when every repository is done or existing.
      *
-     * @throws ProvisioningException with [HttpStatus.CONFLICT] when a repository or the build chain conflicts, or
-     * [HttpStatus.BAD_GATEWAY] with [ErrorCode.VCS_FACADE_ERROR] or [ErrorCode.TEAMCITY_AUTOMATION_ERROR] when one
+     * @throws ProvisioningException with [HttpStatus.UNPROCESSABLE_ENTITY] and [ErrorCode.INVALID_REQUEST] when a
+     * `useExisting` repository does not exist while the build chain step is enabled, or when
+     * teamcity-automation-service cannot build a chain for the component (found when the chain is created, after the
+     * repositories); with [HttpStatus.CONFLICT] when a repository or the build chain conflicts; with
+     * [HttpStatus.BAD_GATEWAY] and [ErrorCode.VCS_FACADE_ERROR] or [ErrorCode.TEAMCITY_AUTOMATION_ERROR] when one
      * could not be read
      */
     fun provision(
@@ -130,7 +135,14 @@ class ProvisioningService(
         // while enabled, the checker has refused an open build chain field without a value
         if (buildChainEnabled) authorizer.authorizeBuildChainParent(requireNotNull(buildChain.parentProjectId))
         val targets = repositoryTargets.of(component, configuration, request)
-        val inspections = targets.map { inspector.inspect(it, component, configuration) }
+        val inspections =
+            targets.map { target ->
+                if (buildChainEnabled && target.useExisting) {
+                    inspector.confirmExists(target)
+                } else {
+                    inspector.inspect(target, component, configuration)
+                }
+            }
         failOnConflictOrUnknown(targets, inspections)
         val chainInspection = if (buildChainEnabled) readBuildChain(component, configuration, buildChain) else null
         val pending = targets.zip(inspections).filter { (_, inspection) -> needsCreate(inspection) }

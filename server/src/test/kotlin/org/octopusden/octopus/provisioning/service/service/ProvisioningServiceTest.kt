@@ -8,6 +8,7 @@ import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
@@ -289,6 +290,72 @@ class ProvisioningServiceTest {
         val status = enabledService().provision("id-1", "token", chainRequest)
         assertEquals(BuildChainStatus(ProvisioningState.EXISTING, "Older build chains exist: 'P_1'"), status.buildChain)
         assertNoChainCall()
+    }
+
+    private fun existingTarget(url: String) = RepositoryTarget(url, "main", true, null)
+
+    private fun planExisting(
+        url: String,
+        confirmed: RepositoryInspection,
+    ) {
+        `when`(targets.of(component, configuration, chainRequest)).thenReturn(listOf(existingTarget(url)))
+        `when`(inspector.confirmExists(existingTarget(url))).thenReturn(confirmed)
+        `when`(inspector.inspect(existingTarget(url), component, configuration)).thenReturn(inspection(ProvisioningState.EXISTING))
+    }
+
+    @Test
+    fun aUseExistingRepositoryIsConfirmedWhileTheStepIsEnabledAndTheChainIsCreatedOnIt() {
+        planExisting(urlA, inspection(ProvisioningState.EXISTING))
+        chainIs(ProvisioningState.NOT_STARTED)
+        val status = enabledService().provision("id-1", "token", chainRequest)
+        verify(inspector).confirmExists(existingTarget(urlA))
+        verify(inspector, never()).inspect(existingTarget(urlA), component, configuration)
+        verify(buildChainProvisioner).create(component, configuration, effectiveChain)
+        assertEquals(listOf(RepositoryStatus(urlA, ProvisioningState.EXISTING)), status.repositories)
+        assertEquals(BuildChainStatus(ProvisioningState.DONE), status.buildChain)
+        assertNothingWritten()
+    }
+
+    @Test
+    fun aMissingUseExistingRepositoryIsInvalidAndNothingIsPreparedWrittenOrCreated() {
+        planExisting(urlA, inspection(ProvisioningState.EXISTING))
+        val missing = ProvisioningException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST, "missing $urlA")
+        `when`(inspector.confirmExists(existingTarget(urlA))).thenThrow(missing)
+        val e = assertProblem(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST) {
+            enabledService().provision("id-1", "token", chainRequest)
+        }
+        assertTrue(e.message!!.contains(urlA), e.message)
+        assertNothingWritten()
+        verifyNoInteractions(buildChainInspector)
+        assertNoChainCall()
+    }
+
+    @Test
+    fun anUnreadableUseExistingRepositoryIsBadGatewayAndNothingIsWritten() {
+        planExisting(urlA, inspection(ProvisioningState.UNKNOWN, "vcs-facade failed"))
+        val e = assertProblem(HttpStatus.BAD_GATEWAY, ErrorCode.VCS_FACADE_ERROR) {
+            enabledService().provision("id-1", "token", chainRequest)
+        }
+        assertEquals("Repository $urlA: vcs-facade failed", e.message)
+        assertNothingWritten()
+        assertNoChainCall()
+    }
+
+    @Test
+    fun withTheBuildChainDisabledAUseExistingRepositoryIsNotConfirmed() {
+        `when`(targets.of(component, configuration, request)).thenReturn(listOf(existingTarget(urlA)))
+        `when`(inspector.inspect(existingTarget(urlA), component, configuration)).thenReturn(inspection(ProvisioningState.EXISTING))
+        service.provision("id-1", "token", request)
+        verify(inspector, never()).confirmExists(existingTarget(urlA))
+    }
+
+    @Test
+    fun statusNeverConfirmsAUseExistingRepositoryEvenWithTheStepEnabled() {
+        `when`(registry.getComponent("id-1", "token")).thenReturn(component)
+        `when`(targets.of(component, configuration, request)).thenReturn(listOf(existingTarget(urlA)))
+        `when`(inspector.inspect(existingTarget(urlA), component, configuration)).thenReturn(inspection(ProvisioningState.EXISTING))
+        enabledService().getStatus("id-1", "token")
+        verify(inspector, never()).confirmExists(existingTarget(urlA))
     }
 
     @Test

@@ -10,6 +10,7 @@ import org.octopusden.octopus.teamcityautomationservice.client.common.dto.Create
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.AlreadyExistsException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.PartiallyCreatedException
 import org.octopusden.octopus.teamcityautomationservice.client.common.exception.TeamcityAutomationServiceException
+import org.octopusden.octopus.teamcityautomationservice.client.common.exception.UnsupportedComponentException
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import java.util.UUID
@@ -56,6 +57,9 @@ class TeamcityAutomationClient(
                     ErrorCode.TEAMCITY_AUTOMATION_ERROR,
                     "teamcity-automation-service created project '${e.projectId}' only partly: ${e.message}",
                 )
+            // the build system or VCS roots of the component cannot become a chain, so repeating the request does not help
+            is UnsupportedComponentException ->
+                ProvisioningException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST, "${e.message}")
             else -> automationError(e)
         }
 

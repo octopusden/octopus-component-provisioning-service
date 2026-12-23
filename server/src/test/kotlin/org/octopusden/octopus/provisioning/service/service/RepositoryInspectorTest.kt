@@ -82,6 +82,38 @@ class RepositoryInspectorTest {
     }
 
     @Test
+    fun confirmExistsOfAMissingRepositoryIsInvalidAndNamesTheUrl() {
+        `when`(vcs.getState(url)).thenReturn(RepositoryState(RepositoryStatus.MISSING))
+        val e = assertThrows<ProvisioningException> { inspector.confirmExists(target(useExisting = true)) }
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, e.status)
+        assertEquals(ErrorCode.INVALID_REQUEST, e.errorCode)
+        assertTrue(e.message!!.contains(url), e.message)
+    }
+
+    @Test
+    fun confirmExistsOfAPresentRepositoryIsExistingWhateverItsMarker() {
+        present(null, hasCommits = true, rootCommitMarker = "foreign")
+        assertEquals(ProvisioningState.EXISTING, inspector.confirmExists(target(useExisting = true)).state)
+        present(marker())
+        assertEquals(ProvisioningState.EXISTING, inspector.confirmExists(target(useExisting = true)).state)
+    }
+
+    @Test
+    fun confirmExistsOfAnUnreadableRepositoryIsUnknown() {
+        `when`(vcs.getState(url)).thenThrow(ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.VCS_FACADE_ERROR, "down"))
+        val result = inspector.confirmExists(target(useExisting = true))
+        assertEquals(ProvisioningState.UNKNOWN, result.state)
+        assertEquals("down", result.detail)
+    }
+
+    @Test
+    fun confirmExistsLetsOtherFailuresPropagate() {
+        val invalid = ProvisioningException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST, "bad url")
+        `when`(vcs.getState(url)).thenThrow(invalid)
+        assertEquals(invalid, assertThrows<ProvisioningException> { inspector.confirmExists(target(useExisting = true)) })
+    }
+
+    @Test
     fun missingIsNotStartedWithMarkerAndSelection() {
         `when`(vcs.getState(url)).thenReturn(RepositoryState(RepositoryStatus.MISSING))
         val result = inspect()

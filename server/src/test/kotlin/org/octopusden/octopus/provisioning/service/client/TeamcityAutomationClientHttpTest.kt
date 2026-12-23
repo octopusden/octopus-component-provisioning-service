@@ -157,4 +157,29 @@ class TeamcityAutomationClientHttpTest {
         assertEquals(ErrorCode.TEAMCITY_AUTOMATION_ERROR, e.errorCode)
         assertTrue(e.message!!.contains("denied"), e.message)
     }
+
+    @Test
+    fun `an unsupported-component answer becomes an invalid request`() {
+        val e = failureOfCreate(422, """{"errorCode":"UNSUPPORTED_COMPONENT","errorMessage":"no build system"}""")
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, e.status)
+        assertEquals(ErrorCode.INVALID_REQUEST, e.errorCode)
+        assertEquals("no build system", e.message)
+    }
+
+    @Test
+    fun `a gateway timeout with an HTML body becomes a bad gateway`() {
+        val e = failureOfCreate(504, "<html><body>504 Gateway Time-out</body></html>")
+
+        assertEquals(HttpStatus.BAD_GATEWAY, e.status)
+        assertEquals(ErrorCode.TEAMCITY_AUTOMATION_ERROR, e.errorCode)
+    }
+
+    @Test
+    fun `a gateway timeout with a JSON body of another shape becomes a bad gateway`() {
+        val e = failureOfCreate(504, """{"status":504,"error":"Gateway Timeout"}""")
+
+        assertEquals(HttpStatus.BAD_GATEWAY, e.status)
+        assertEquals(ErrorCode.TEAMCITY_AUTOMATION_ERROR, e.errorCode)
+    }
 }

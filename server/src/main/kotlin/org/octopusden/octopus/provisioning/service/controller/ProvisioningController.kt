@@ -67,7 +67,9 @@ class ProvisioningController(
         description = "No configuration for the origin, a label that does not pick exactly one template entry, an empty " +
             "template value, a repository without a branch or with several branches, a fixed field given a different value, " +
             "or, while the build chain step is enabled, an open build chain field without a value or a minor version with " +
-            "characters other than letters, digits and dots",
+            "characters other than letters, digits and dots, a `useExisting` repository that does not exist while the build " +
+            "chain step is enabled, or a component that teamcity-automation-service cannot build a build chain for " +
+            "(found when the chain is created, after the repositories)",
     )
     @ApiResponse(
         responseCode = "502",

@@ -20,9 +20,8 @@ class RequestFieldChecker(
     /**
      * Checks that [request] gives no fixed field of [configuration] a different value: the `useExisting` of a
      * repository, and the build chain `parentProjectId`, `minorVersion`, `createRcForce` and `createChecklist`.
-     * A fixed field may be omitted. While the build chain step is enabled, an open build chain field must be given, and
-     * a blank string does not count as given. While it is enabled, a
-     * requested `minorVersion` may contain only letters, digits and dots.
+     * A fixed field may be omitted. While the build chain step is enabled, an open build chain field must be given (a
+     * blank string does not count as given), and a requested `minorVersion` may contain only letters, digits and dots.
      *
      * @throws ProvisioningException with [ErrorCode.INVALID_REQUEST] naming the field
      */
