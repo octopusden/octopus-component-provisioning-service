@@ -142,7 +142,7 @@ class VcsFacadeRepositoryClientTest {
 
     @Test
     fun targetNotAllowedAnswersBadGatewayAsConfigurationProblem() {
-        assertBadGateway(failureOfCreate(TargetNotAllowedException("team")), "allowed groups")
+        assertBadGateway(failureOfCreate(TargetNotAllowedException("team")), "provisioning credential")
     }
 
     @Test

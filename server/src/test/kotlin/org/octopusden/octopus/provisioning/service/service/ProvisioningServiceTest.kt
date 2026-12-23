@@ -58,7 +58,6 @@ class ProvisioningServiceTest {
     private val request = ProvisioningRequest()
     private val openFields = BuildChainRequest(minorVersion = "1.0", createRcForce = false, createChecklist = true)
     private var authorizerFails = false
-    private var authorizedUrls: List<String>? = null
     private var authorizedParent: String? = null
     private var served = component
 
@@ -69,8 +68,6 @@ class ProvisioningServiceTest {
                 authorizedParent = invocation.arguments[0] as String
                 return@mock null
             }
-            @Suppress("UNCHECKED_CAST")
-            authorizedUrls = (invocation.arguments[2] as (ComponentDetail) -> List<String>)(component)
             served
         }
     private val registry = mock(ComponentsRegistryClient::class.java)
@@ -146,10 +143,9 @@ class ProvisioningServiceTest {
     }
 
     @Test
-    fun authorisesWithTheUrlsOfTheComponent() {
+    fun authorisesWithTheCallersToken() {
         plan()
         service.provision("id-1", "token", request)
-        assertEquals(listOf(urlA, urlB), authorizedUrls)
         assertEquals("token", calls(authorizer, "authorize").single().arguments[1])
     }
 

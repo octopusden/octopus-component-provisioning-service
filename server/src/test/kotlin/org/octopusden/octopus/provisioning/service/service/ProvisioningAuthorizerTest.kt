@@ -19,17 +19,15 @@ import org.springframework.http.HttpStatus
 class ProvisioningAuthorizerTest {
     private val permissionEvaluator = mock(ProvisioningPermissionEvaluator::class.java)
     private val client = mock(ComponentsRegistryClient::class.java)
-    private val url = "ssh://git@host/GROUP/repo.git"
 
     private fun authorizer(
-        groups: List<String> = listOf("group"),
         parentProjects: List<String> = listOf("Root"),
         canProvision: Boolean = true,
         component: ComponentDetail? = ComponentDetail("c1", "comp", canEdit = true),
     ): ProvisioningAuthorizer {
         `when`(permissionEvaluator.canProvision()).thenReturn(canProvision)
         component?.let { `when`(client.getComponent("c1", "token")).thenReturn(it) }
-        val properties = ComponentProvisioningProperties(allowedTargets = AllowedTargets(groups, parentProjects))
+        val properties = ComponentProvisioningProperties(allowedTargets = AllowedTargets(parentProjects))
         return ProvisioningAuthorizer(permissionEvaluator, client, properties)
     }
 
@@ -39,7 +37,7 @@ class ProvisioningAuthorizerTest {
         assertEquals(ErrorCode.FORBIDDEN, e.errorCode)
     }
 
-    private fun ProvisioningAuthorizer.authorize(urls: List<String> = listOf(url)) = authorize("c1", "token", { urls })
+    private fun ProvisioningAuthorizer.authorize() = authorize("c1", "token")
 
     @Test
     fun withoutThePermissionNothingIsCalledOnTheRegistry() {
@@ -55,53 +53,6 @@ class ProvisioningAuthorizerTest {
     @Test
     fun aMissingCanEditCountsAsFalse() {
         assertForbidden { authorizer(component = ComponentDetail("c1", "comp", canEdit = null)).authorize() }
-    }
-
-    @Test
-    fun aRepositoryGroupNotOnTheListIsForbidden() {
-        assertForbidden { authorizer().authorize(listOf("ssh://git@host/OTHER/repo.git")) }
-    }
-
-    @Test
-    fun oneDisallowedUrlAmongSeveralIsForbidden() {
-        assertForbidden { authorizer().authorize(listOf(url, "ssh://git@host/OTHER/repo.git")) }
-    }
-
-    @Test
-    fun anEmptyListAllowsNothing() {
-        assertForbidden { authorizer(groups = emptyList()).authorize() }
-    }
-
-    @Test
-    fun aUrlWithoutAGroupIsForbidden() {
-        assertForbidden { authorizer().authorize(listOf("https://host/GROUP/repo.git", "not a url")) }
-    }
-
-    @Test
-    fun aLeadingScmIsNotPartOfTheGroup() {
-        val scmUrl = listOf("ssh://git@host/scm/OTHER/repo.git")
-        assertForbidden { authorizer(groups = listOf("scm")).authorize(scmUrl) }
-        authorizer(groups = listOf("other")).authorize(scmUrl)
-    }
-
-    @Test
-    fun theGroupIsEverySegmentBeforeTheRepository() {
-        val nested = listOf("ssh://git@host/team/sub/repo.git")
-        assertForbidden { authorizer(groups = listOf("team")).authorize(nested) }
-        authorizer(groups = listOf("team/sub")).authorize(nested)
-    }
-
-    @Test
-    fun aNumberAfterTheColonIsPartOfTheGroupOnlyInTheScpForm() {
-        val scp = listOf("git@host:123/team/repo.git")
-        assertForbidden { authorizer(groups = listOf("team")).authorize(scp) }
-        authorizer(groups = listOf("123/team")).authorize(scp)
-        authorizer(groups = listOf("team")).authorize(listOf("ssh://git@host:7999/team/repo.git"))
-    }
-
-    @Test
-    fun aUrlWithoutDotGitIsForbidden() {
-        assertForbidden { authorizer().authorize(listOf("ssh://git@host/GROUP/repo")) }
     }
 
     @Test
@@ -121,36 +72,14 @@ class ProvisioningAuthorizerTest {
     }
 
     @Test
-    fun groupsAndParentProjectsMatchIgnoringCase() {
-        val urls = listOf(url, "git@host:Group/repo.git", "ssh://git@host:7999/gROUP/r.git")
-        val authorizer = authorizer(parentProjects = listOf("ROOT"))
-        authorizer.authorize(urls)
-        authorizer.authorizeBuildChainParent("root")
+    fun parentProjectsMatchIgnoringCase() {
+        authorizer(parentProjects = listOf("ROOT")).authorizeBuildChainParent("root")
     }
 
     @Test
     fun allChecksPassingReturnsTheComponent() {
         val component = ComponentDetail("c1", "comp", canEdit = true)
         assertSame(component, authorizer(component = component).authorize())
-    }
-
-    @Test
-    fun theUrlsAreTakenFromTheFetchedComponentAfterTheEditCheck() {
-        val component = ComponentDetail("c1", "comp", canEdit = true)
-        var seen: ComponentDetail? = null
-        authorizer(component = component).authorize("c1", "token", {
-            seen = it
-            listOf(url)
-        })
-        assertSame(component, seen)
-        var called = false
-        assertForbidden {
-            authorizer(component = ComponentDetail("c1", "comp", canEdit = false)).authorize("c1", "token", {
-                called = true
-                listOf(url)
-            })
-        }
-        assertEquals(false, called)
     }
 
     @Test

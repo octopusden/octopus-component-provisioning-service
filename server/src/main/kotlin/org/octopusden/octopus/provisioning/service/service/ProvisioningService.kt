@@ -118,8 +118,7 @@ class ProvisioningService(
         bearerToken: String,
         request: ProvisioningRequest,
     ): ProvisioningStatus {
-        val component =
-            authorizer.authorize(componentId, bearerToken, { it.vcsEntries().map { entry -> entry.vcsPath }.distinct() })
+        val component = authorizer.authorize(componentId, bearerToken)
         val configuration = configurationService.select(component.toOrigin(), request.configurationId)
         requestFieldChecker.check(configuration, request)
         if (buildChainEnabled) {
