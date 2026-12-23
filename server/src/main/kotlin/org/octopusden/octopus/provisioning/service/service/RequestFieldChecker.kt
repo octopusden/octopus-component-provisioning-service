@@ -15,11 +15,14 @@ class RequestFieldChecker(
     properties: ComponentProvisioningProperties,
 ) {
     private val buildChainEnabled = properties.buildChain.enabled
+    private val minorVersionFormat = Regex("[A-Za-z0-9.]+")
 
     /**
      * Checks that [request] gives no fixed field of [configuration] a different value: the `useExisting` of a
      * repository, and the build chain `parentProjectId`, `minorVersion`, `createRcForce` and `createChecklist`.
-     * A fixed field may be omitted. While the build chain step is enabled, an open build chain field must be given.
+     * A fixed field may be omitted. While the build chain step is enabled, an open build chain field must be given, and
+     * a blank string does not count as given. While it is enabled, a
+     * requested `minorVersion` may contain only letters, digits and dots.
      *
      * @throws ProvisioningException with [ErrorCode.INVALID_REQUEST] naming the field
      */
@@ -37,6 +40,7 @@ class RequestFieldChecker(
         val fixed = configuration.buildChain
         checkBuildChain("parentProjectId", fixed.parentProjectId, given.parentProjectId)
         checkBuildChain("minorVersion", fixed.minorVersion, given.minorVersion)
+        checkMinorVersionFormat(fixed.minorVersion, given.minorVersion)
         checkBuildChain("createRcForce", fixed.createRcForce, given.createRcForce)
         checkBuildChain("createChecklist", fixed.createChecklist, given.createChecklist)
     }
@@ -47,8 +51,21 @@ class RequestFieldChecker(
         given: Any?,
     ) {
         if (fixed != null && given != null && given != fixed) invalid("Build chain $field is fixed to '$fixed'")
-        if (fixed == null && given == null && buildChainEnabled) invalid("Build chain $field is open and must be given")
+        if (fixed == null && buildChainEnabled && isMissing(given)) invalid("Build chain $field is open and must be given")
     }
+
+    // teamcity-automation answers any other minor version with a 400, which is the caller's mistake
+    private fun checkMinorVersionFormat(
+        fixed: String?,
+        given: String?,
+    ) {
+        if (!buildChainEnabled || fixed != null || given.isNullOrBlank()) return
+        if (!minorVersionFormat.matches(given)) {
+            invalid("Build chain minorVersion '$given' may contain only letters, digits and dots")
+        }
+    }
+
+    private fun isMissing(given: Any?) = given == null || (given is String && given.isBlank())
 
     private fun invalid(message: String): Nothing =
         throw ProvisioningException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST, message)

@@ -60,4 +60,5 @@ component-provisioning:
   configurations: []
   build-chain:
     # While false, provisioning creates repositories only and the build chain reports not-started.
+    # While true, it also creates the build chain after the repositories.
     enabled: false

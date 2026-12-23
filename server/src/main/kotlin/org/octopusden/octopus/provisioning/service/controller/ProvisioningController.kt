@@ -49,21 +49,30 @@ class ProvisioningController(
 
     @PostMapping
     @Operation(
-        summary = "Provision the component, or continue after a failure",
-        description = "Safe to repeat: each step does only what its state says is missing. The build chain fields " +
+        summary = "Provision the repositories and the build chain of the component, or continue after a failure",
+        description = "Creates the missing or unfinished repositories and then, while the build chain step is enabled, " +
+            "the build chain. Safe to repeat: each step does only what its state says is missing. A build chain that " +
+            "was created only partly is a conflict for an operator to resolve. The build chain fields " +
             "`parentProjectId`, `minorVersion`, `createRcForce` and `createChecklist` are open unless the catalogue fixes them.",
     )
     @ApiResponse(responseCode = "200", description = "The provisioning status after the request")
     @ApiResponse(responseCode = "403", description = "A failed authorization check")
     @ApiResponse(responseCode = "404", description = "Unknown component")
-    @ApiResponse(responseCode = "409", description = "A repository exists but was not created for this component, or conflicts with it")
+    @ApiResponse(
+        responseCode = "409",
+        description = "A repository or the build chain exists but was not created for this component, or conflicts with it",
+    )
     @ApiResponse(
         responseCode = "422",
         description = "No configuration for the origin, a label that does not pick exactly one template entry, an empty " +
             "template value, a repository without a branch or with several branches, a fixed field given a different value, " +
-            "or an open build chain field without a value while the build chain step is enabled",
+            "or, while the build chain step is enabled, an open build chain field without a value or a minor version with " +
+            "characters other than letters, digits and dots",
     )
-    @ApiResponse(responseCode = "502", description = "A template zip is missing or unreadable, or vcs-facade failed")
+    @ApiResponse(
+        responseCode = "502",
+        description = "A template zip is missing or unreadable, or vcs-facade or teamcity-automation-service failed",
+    )
     fun provision(
         @Parameter(description = "The component's id in the components registry")
         @PathVariable id: String,

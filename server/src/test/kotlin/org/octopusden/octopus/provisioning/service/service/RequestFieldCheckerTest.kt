@@ -115,6 +115,31 @@ class RequestFieldCheckerTest {
     }
 
     @Test
+    fun aBlankOpenFieldIsMissingWhileTheBuildChainIsEnabledAndFineWhileItIsDisabled() {
+        val fields =
+            mapOf(
+                "parentProjectId" to givenAll.copy(parentProjectId = " "),
+                "minorVersion" to givenAll.copy(minorVersion = ""),
+            )
+        fields.forEach { (field, buildChain) ->
+            val request = ProvisioningRequest(buildChain = buildChain)
+            assertInvalid(field, configuration(), request, checker(enabled = true))
+            assertDoesNotThrow { checker(enabled = false).check(configuration(), request) }
+        }
+    }
+
+    @Test
+    fun aMalformedMinorVersionIsInvalidWhileTheBuildChainIsEnabledAndFineWhileItIsDisabled() {
+        listOf("1/2", "1 2", "1.2-SNAPSHOT").forEach { minor ->
+            val request = ProvisioningRequest(buildChain = givenAll.copy(minorVersion = minor))
+            assertInvalid("minorVersion", configuration(), request, checker(enabled = true))
+            assertDoesNotThrow { checker(enabled = false).check(configuration(), request) }
+        }
+        val normal = ProvisioningRequest(buildChain = givenAll.copy(minorVersion = "1.2"))
+        assertDoesNotThrow { checker(enabled = true).check(configuration(), normal) }
+    }
+
+    @Test
     fun anEntryWithoutABuildChainNeedsAllFourFieldsWhileTheBuildChainIsEnabled() {
         val enabled = checker(enabled = true)
         assertInvalid("parentProjectId", configuration(), ProvisioningRequest(), enabled)

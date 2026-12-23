@@ -208,6 +208,17 @@ class ProvisioningControllerTest {
     }
 
     @Test
+    fun provisionBuildChainConflictIsAProblemWithTheErrorCode() {
+        `when`(service.provision("c-1", "abc", request))
+            .thenThrow(ProvisioningException(HttpStatus.CONFLICT, ErrorCode.BUILD_CHAIN_CONFLICT, "Project 'P' differs"))
+        mockMvc
+            .perform(post(provisioningUrl).with(tokenJwt("abc")).contentType(MediaType.APPLICATION_JSON).content(requestBody))
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.errorCode").value("BUILD_CHAIN_CONFLICT"))
+            .andExpect(jsonPath("$.detail").value("Project 'P' differs"))
+    }
+
+    @Test
     fun malformedJsonIsBadRequest() = assertBadRequest("{not json")
 
     @Test

@@ -1,5 +1,6 @@
 package org.octopusden.octopus.provisioning.service.service
 
+import org.octopusden.octopus.provisioning.common.dto.configuration.BuildChain
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.octopusden.octopus.provisioning.common.dto.provisioning.BuildChainRequest
@@ -28,6 +29,7 @@ class ProvisioningService(
     private val inspector: RepositoryInspector,
     private val buildChainInspector: BuildChainInspector,
     private val provisioner: RepositoryProvisioner,
+    private val buildChainProvisioner: BuildChainProvisioner,
     properties: ComponentProvisioningProperties,
 ) {
     private val buildChainEnabled = properties.buildChain.enabled
@@ -73,8 +75,9 @@ class ProvisioningService(
         requested: BuildChainRequest,
     ): BuildChainInspection {
         if (!buildChainEnabled) return BuildChainInspection(ProvisioningState.NOT_STARTED)
-        val parent = effectiveParent(configuration, requested)?.takeIf { it.isNotBlank() }
-        val minorVersion = (configuration.buildChain.minorVersion ?: requested.minorVersion)?.takeIf { it.isNotBlank() }
+        val effective = configuration.buildChain.filledFrom(requested)
+        val parent = effective.parentProjectId?.takeIf { it.isNotBlank() }
+        val minorVersion = effective.minorVersion?.takeIf { it.isNotBlank() }
         val missing = listOfNotNull("parentProjectId".takeIf { parent == null }, "minorVersion".takeIf { minorVersion == null })
         if (parent == null || minorVersion == null) {
             return BuildChainInspection(
@@ -85,11 +88,6 @@ class ProvisioningService(
         }
         return buildChainInspector.inspect(component, configuration, parent, minorVersion)
     }
-
-    private fun effectiveParent(
-        configuration: ProvisioningConfiguration,
-        request: BuildChainRequest?,
-    ) = configuration.buildChain.parentProjectId ?: request?.parentProjectId
 
     private fun inspectOrUnknown(
         target: RepositoryTarget,
@@ -103,15 +101,22 @@ class ProvisioningService(
     }
 
     /**
-     * Creates the repositories of the component that are still missing or unfinished, using the caller's
-     * [bearerToken] for the components registry. Every repository is read, and every template downloaded and
-     * filled, before the first one is written, so a conflict or a failure before that creates nothing. A failing
-     * write stops the request; what was created stays, and repeating the request continues. While the build chain
-     * step is enabled, the build chain parent project in effect (the fixed one, else the requested one) must also be
-     * allowed. The build chain is not started yet.
+     * Creates the repositories of the component that are still missing or unfinished and, while the build chain step
+     * is enabled, its build chain, using the caller's [bearerToken] for the components registry. Every repository and
+     * the build chain are read, and every template downloaded and filled, before the first write, so a conflict or a
+     * failure before that creates nothing. The repositories are written first, then the build chain, and only when it
+     * was read as not started: a finished or existing one is left alone and reported as found. A failing write stops
+     * the request; what was created stays, and repeating the request continues. The build chain is created once: when
+     * that fails the repositories stay, and after a partly created chain the next request finds it incomplete, which
+     * is a conflict for an operator to resolve. While the build chain step is enabled, the build chain parent project
+     * in effect (the fixed one, else the requested one) must also be allowed. While it is disabled the build chain is
+     * neither read nor created and is reported `NOT_STARTED`.
      *
-     * @throws ProvisioningException with [HttpStatus.CONFLICT] when a repository conflicts, or
-     * [HttpStatus.BAD_GATEWAY] with [ErrorCode.VCS_FACADE_ERROR] when one could not be read
+     * A write failure throws, so the build chain is only reached when every repository is done or existing.
+     *
+     * @throws ProvisioningException with [HttpStatus.CONFLICT] when a repository or the build chain conflicts, or
+     * [HttpStatus.BAD_GATEWAY] with [ErrorCode.VCS_FACADE_ERROR] or [ErrorCode.TEAMCITY_AUTOMATION_ERROR] when one
+     * could not be read
      */
     fun provision(
         componentId: String,
@@ -121,14 +126,13 @@ class ProvisioningService(
         val component = authorizer.authorize(componentId, bearerToken)
         val configuration = configurationService.select(component.toOrigin(), request.configurationId)
         requestFieldChecker.check(configuration, request)
-        if (buildChainEnabled) {
-            // the checker has refused an open parent project without a value
-            val parent = effectiveParent(configuration, request.buildChain)
-            authorizer.authorizeBuildChainParent(requireNotNull(parent))
-        }
+        val buildChain = configuration.buildChain.filledFrom(request.buildChain)
+        // while enabled, the checker has refused an open build chain field without a value
+        if (buildChainEnabled) authorizer.authorizeBuildChainParent(requireNotNull(buildChain.parentProjectId))
         val targets = repositoryTargets.of(component, configuration, request)
         val inspections = targets.map { inspector.inspect(it, component, configuration) }
         failOnConflictOrUnknown(targets, inspections)
+        val chainInspection = if (buildChainEnabled) readBuildChain(component, configuration, buildChain) else null
         val pending = targets.zip(inspections).filter { (_, inspection) -> needsCreate(inspection) }
         val contents = pending.map { (_, inspection) -> provisioner.prepare(inspection) }
         pending.zip(contents).forEach { (pair, content) -> provisioner.create(pair.first, pair.second, content) }
@@ -141,8 +145,38 @@ class ProvisioningService(
                     val state = if (needsCreate(inspection)) ProvisioningState.DONE else inspection.state
                     RepositoryStatus(target.url, state)
                 },
-            buildChain = BuildChainStatus(ProvisioningState.NOT_STARTED),
+            buildChain = createBuildChain(component, configuration, buildChain, chainInspection),
         )
+    }
+
+    private fun readBuildChain(
+        component: ComponentDetail,
+        configuration: ProvisioningConfiguration,
+        buildChain: BuildChain,
+    ): BuildChainInspection {
+        val parent = requireNotNull(buildChain.parentProjectId)
+        val inspection = buildChainInspector.inspect(component, configuration, parent, requireNotNull(buildChain.minorVersion))
+        val code =
+            when (inspection.state) {
+                ProvisioningState.CONFLICT -> HttpStatus.CONFLICT to ErrorCode.BUILD_CHAIN_CONFLICT
+                ProvisioningState.UNKNOWN -> HttpStatus.BAD_GATEWAY to ErrorCode.TEAMCITY_AUTOMATION_ERROR
+                else -> return inspection
+            }
+        // a conflict or an unknown state always carries its detail, see BuildChainInspector
+        throw ProvisioningException(code.first, code.second, requireNotNull(inspection.detail))
+    }
+
+    /** [inspection] is null while the build chain step is disabled. */
+    private fun createBuildChain(
+        component: ComponentDetail,
+        configuration: ProvisioningConfiguration,
+        buildChain: BuildChain,
+        inspection: BuildChainInspection?,
+    ): BuildChainStatus {
+        if (inspection == null) return BuildChainStatus(ProvisioningState.NOT_STARTED)
+        if (inspection.state != ProvisioningState.NOT_STARTED) return BuildChainStatus(inspection.state, inspection.detail)
+        buildChainProvisioner.create(component, configuration, buildChain)
+        return BuildChainStatus(ProvisioningState.DONE)
     }
 
     private fun needsCreate(inspection: RepositoryInspection) =
