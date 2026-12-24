@@ -76,9 +76,9 @@ class BuildChainInspectorTest {
     }
 
     @Test
-    fun theParentIsComparedIgnoringCase() {
+    fun theParentIsComparedExactly() {
         answer(BuildChainState.COMPLETE, marker(), parent = "ROOT")
-        assertEquals(ProvisioningState.DONE, inspect().state)
+        assertConflict(inspect(), "parent project is ROOT", "expected Root")
     }
 
     @Test

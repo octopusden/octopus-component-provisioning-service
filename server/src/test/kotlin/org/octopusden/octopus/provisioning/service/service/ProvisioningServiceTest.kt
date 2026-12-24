@@ -63,6 +63,7 @@ class ProvisioningServiceTest {
     private val chainRequest = ProvisioningRequest(buildChain = openFields)
     private val effectiveChain = configuration.buildChain.filledFrom(openFields)
     private var authorizerFails = false
+    private var parentRefused = false
     private var authorizedParent: String? = null
     private var served = component
 
@@ -70,6 +71,7 @@ class ProvisioningServiceTest {
         mock(ProvisioningAuthorizer::class.java) { invocation ->
             if (authorizerFails) throw forbidden
             if (invocation.method.name == "authorizeBuildChainParent") {
+                if (parentRefused) throw forbidden
                 authorizedParent = invocation.arguments[0] as String
                 return@mock null
             }
@@ -163,6 +165,13 @@ class ProvisioningServiceTest {
         chainIs(ProvisioningState.DONE)
         serviceWith(enabled = true).provision("id-1", "token", asked)
         assertEquals("Root", authorizedParent)
+    }
+
+    @Test
+    fun aRefusedParentProjectIsForbiddenBeforeAnythingIsPreparedWrittenOrCreated() {
+        parentRefused = true
+        assertProblem(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN) { serviceWith(enabled = true).provision("id-1", "token", chainRequest) }
+        verifyNoInteractions(targets, inspector, buildChainInspector, provisioner, buildChainProvisioner)
     }
 
     @Test

@@ -15,7 +15,7 @@ class ProvisioningAuthorizer(
     private val componentsRegistryClient: ComponentsRegistryClient,
     properties: ComponentProvisioningProperties,
 ) {
-    private val allowedParentProjects = properties.allowedTargets.buildChainParentProjects.map { it.lowercase() }
+    private val allowedParentProjects = properties.allowedTargets.buildChainParentProjects.toSet()
 
     /**
      * Checks, in this order, that the caller holds the provisioning permission and that the components registry
@@ -37,13 +37,17 @@ class ProvisioningAuthorizer(
     }
 
     /**
-     * Checks that [parentProjectId], the build chain parent project in effect, is allowed.
+     * Checks that [parentProjectId], the build chain parent project in effect, is allowed. The ids are compared
+     * exactly, including case, as teamcity-automation does.
      *
      * @throws ProvisioningException with [ErrorCode.FORBIDDEN] when it is not
      */
     fun authorizeBuildChainParent(parentProjectId: String) {
-        if (parentProjectId.lowercase() !in allowedParentProjects) {
-            forbidden("Build chain parent project '$parentProjectId' is not allowed")
+        if (parentProjectId !in allowedParentProjects) {
+            forbidden(
+                "Build chain parent project '$parentProjectId' is not in the allowed parent projects; " +
+                    "ids are compared exactly, including case",
+            )
         }
     }
 

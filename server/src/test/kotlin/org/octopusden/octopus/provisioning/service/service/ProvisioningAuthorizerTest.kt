@@ -72,8 +72,8 @@ class ProvisioningAuthorizerTest {
     }
 
     @Test
-    fun parentProjectsMatchIgnoringCase() {
-        authorizer(parentProjects = listOf("ROOT")).authorizeBuildChainParent("root")
+    fun parentProjectsAreComparedExactly() {
+        assertForbidden { authorizer(parentProjects = listOf("ROOT")).authorizeBuildChainParent("root") }
     }
 
     @Test

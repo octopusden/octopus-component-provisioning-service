@@ -79,7 +79,7 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `technical-account.username`, `technical-account.password` | The technical account (from Vault) for vcs-facade and teamcity-automation-service, sent as HTTP Basic auth through the gateway. The gateway splits the credentials at the first `:`, so the password must not contain a colon. Used for vcs-facade from the repository step on, and for the teamcity-automation-service client |
 | `octopus-security.roles` | Role to permission map; by default `ROLE_COMPONENTS_REGISTRY_EDITOR` and `ROLE_COMPONENTS_REGISTRY_TEMPLATE_CREATOR` map to `PROVISION_COMPONENTS`; it must not be empty |
 | `component-provisioning.configurations` | The catalogue: a list of provisioning configurations |
-| `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared ignoring case); empty allows nothing. Checked only while `component-provisioning.build-chain.enabled` is true |
+| `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared exactly, including case; it lists these projects only and, unlike teamcity-automation-service's own allow-list, does not include the projects below them); empty allows nothing. Checked only while `component-provisioning.build-chain.enabled` is true |
 | `component-provisioning.build-chain.enabled` | Turns the build chain step on; default `false`. While false, provisioning creates repositories only and the status reports the build chain as `not-started` without calling teamcity-automation-service. While true, provisioning also creates the build chain after the repositories and the status reads the build chain state |
 | `components-registry.url` | Base URL of the components registry (required: startup fails without it); used for the component detail call, made with the caller's token |
 | `vcs-facade.url` | Base URL of vcs-facade (required: startup fails without it) |
@@ -198,7 +198,7 @@ only when it is `not-started`; it then reports `done`. The configuration it was 
 - `not-started`: there is no such chain and no older one.
 - `existing`: there is no such chain, but older ones exist; their project ids are in `detail`.
 - `done`: the chain is complete, was made for this component and minor version, is now under the parent project
-  (compared ignoring case) and records the configuration id of the selected configuration. The version is not
+  (compared exactly, including case) and records the configuration id of the selected configuration. The version is not
   compared, so a finished chain stays `done` when the catalogue version is bumped.
 - `conflict`: the chain is complete but differs in one of those, or is incomplete (without a marker of this service, or
   its creation did not finish); `detail` says what was found and what was expected. Provisioning answers 409 for it. A

@@ -25,7 +25,7 @@ class BuildChainInspector(
      * - Absent: `NOT_STARTED`, or `EXISTING` naming the older chains when there are any.
      * - Complete: `DONE` when the marker names this component and minor version, the project is under
      *   [parentProjectId] and the marker's configuration id is that of [configuration]; else `CONFLICT` with what
-     *   differs. The parent is where the project is now, compared ignoring case like the allow-list. The configuration
+     *   differs. The parent is where the project is now, compared exactly, including case, as everywhere else. The configuration
      *   version is not compared, so a finished chain stays `DONE` when the catalogue version is bumped.
      * - Incomplete: `CONFLICT`, with or without a marker of this service.
      * - A state this client does not know, or a teamcity-automation failure: `UNKNOWN`. Any other failure propagates.
@@ -99,7 +99,7 @@ class BuildChainInspector(
     ) = listOfNotNull(
         differs("component", marker.componentId, componentId),
         differs("minor version", marker.minorVersion, minorVersion),
-        if (currentParent.equals(parentProjectId, ignoreCase = true)) null else differs("parent project", currentParent, parentProjectId),
+        differs("parent project", currentParent, parentProjectId),
         differs("configuration", configurationIdOf(marker.provisioningConfiguration), configuration.id),
     )
 
