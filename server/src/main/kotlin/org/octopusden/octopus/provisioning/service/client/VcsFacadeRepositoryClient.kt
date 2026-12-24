@@ -85,7 +85,7 @@ class VcsFacadeRepositoryClient(
             is ForbiddenException ->
                 vcsFacadeError("vcs-facade denied the technical account (service configuration problem): ${e.message}")
             is TargetNotAllowedException ->
-                vcsFacadeError("vcs-facade does not allow the target (service configuration problem, allowed groups): ${e.message}")
+                vcsFacadeError("vcs-facade has no provisioning credential for the target (service configuration problem): ${e.message}")
             else -> vcsFacadeError("vcs-facade failed: ${e.message}")
         }
 

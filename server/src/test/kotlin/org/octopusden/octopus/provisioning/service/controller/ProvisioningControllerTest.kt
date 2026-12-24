@@ -124,7 +124,23 @@ class ProvisioningControllerTest {
             .andExpect(jsonPath("$.repositories[0].state").value("conflict"))
             .andExpect(jsonPath("$.repositories[0].detail").value("foreign"))
             .andExpect(jsonPath("$.buildChain.state").value("not-started"))
-        verify(service).getStatus("c-1", "abc")
+        verify(service).getStatus("c-1", "abc", BuildChainRequest())
+    }
+
+    @Test
+    fun statusPassesTheBuildChainQueryParametersToTheService() {
+        `when`(service.getStatus("c-1", "abc", BuildChainRequest("Root_Team", "1.2"))).thenReturn(ProvisioningStatus("c-1"))
+        mockMvc
+            .perform(get(provisioningUrl).param("parentProjectId", "Root_Team").param("minorVersion", "1.2").with(tokenJwt("abc")))
+            .andExpect(status().isOk)
+        verify(service).getStatus("c-1", "abc", BuildChainRequest("Root_Team", "1.2"))
+    }
+
+    @Test
+    fun statusWithoutTheQueryParametersPassesNoBuildChainValues() {
+        `when`(service.getStatus("c-1", "abc", BuildChainRequest())).thenReturn(ProvisioningStatus("c-1"))
+        mockMvc.perform(get(provisioningUrl).with(tokenJwt("abc"))).andExpect(status().isOk)
+        verify(service).getStatus("c-1", "abc", BuildChainRequest())
     }
 
     @Test
@@ -189,6 +205,17 @@ class ProvisioningControllerTest {
             .andExpect(jsonPath("$.status").value(409))
             .andExpect(jsonPath("$.errorCode").value("REPOSITORY_EXISTS"))
             .andExpect(jsonPath("$.detail").value("Repository x: foreign"))
+    }
+
+    @Test
+    fun provisionBuildChainConflictIsAProblemWithTheErrorCode() {
+        `when`(service.provision("c-1", "abc", request))
+            .thenThrow(ProvisioningException(HttpStatus.CONFLICT, ErrorCode.BUILD_CHAIN_CONFLICT, "Project 'P' differs"))
+        mockMvc
+            .perform(post(provisioningUrl).with(tokenJwt("abc")).contentType(MediaType.APPLICATION_JSON).content(requestBody))
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.errorCode").value("BUILD_CHAIN_CONFLICT"))
+            .andExpect(jsonPath("$.detail").value("Project 'P' differs"))
     }
 
     @Test

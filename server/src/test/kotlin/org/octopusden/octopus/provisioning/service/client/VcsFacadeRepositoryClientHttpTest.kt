@@ -96,4 +96,26 @@ class VcsFacadeRepositoryClientHttpTest {
         assertEquals(basicHeader, authorization)
         assertEquals(RepositoryStatus.MISSING, state.status)
     }
+
+    private fun assertNotFoundIsBadGateway(json: String) {
+        val e = assertThrows<ProvisioningException> { client(404, json).getState(sshUrl) }
+
+        assertEquals(HttpStatus.BAD_GATEWAY, e.status)
+        assertEquals(ErrorCode.VCS_FACADE_ERROR, e.errorCode)
+    }
+
+    @Test
+    fun `getState of a 404 without the error shape is a bad gateway, not a missing repository`() {
+        assertNotFoundIsBadGateway("""{"timestamp":"2026-01-01","status":404,"error":"Not Found","path":"/rest/api/2/repository/state"}""")
+    }
+
+    @Test
+    fun `getState of a 404 with an empty body is a bad gateway`() {
+        assertNotFoundIsBadGateway("")
+    }
+
+    @Test
+    fun `getState of a 404 with a not-found error response is a bad gateway`() {
+        assertNotFoundIsBadGateway("""{"errorCode":"NOT_FOUND","errorMessage":"provisioning is switched off"}""")
+    }
 }

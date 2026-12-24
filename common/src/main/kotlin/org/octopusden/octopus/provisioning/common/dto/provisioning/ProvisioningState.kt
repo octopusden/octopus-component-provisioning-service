@@ -11,7 +11,7 @@ enum class ProvisioningState {
     @JsonProperty("not-started")
     NOT_STARTED,
 
-    /** Content is pending, or the build chain is incomplete. */
+    /** A repository whose content is still pending. An incomplete build chain is a `conflict`, not in progress. */
     @JsonProperty("in-progress")
     IN_PROGRESS,
 

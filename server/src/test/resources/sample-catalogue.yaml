@@ -19,7 +19,8 @@ component-provisioning:
           - name: "Deploy to QA [Manual]"
             template: CDComponentDeploy
             checkout: compile
-            parametersFromCompile: [DISTRIBUTION_ARTIFACTS_COORDINATES, BUILD_VERSION]
+            parametersFrom:
+              COMPILE: [DISTRIBUTION_ARTIFACTS_COORDINATES, BUILD_VERSION]
           - name: "UAT"
     - id: regular
       version: 1

@@ -6,10 +6,12 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.octopusden.octopus.provisioning.common.dto.configuration.BuildChain
 import org.octopusden.octopus.provisioning.common.dto.configuration.ExtraStage
 import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.octopusden.octopus.provisioning.common.dto.configuration.RepositoryEntry
+import org.octopusden.octopus.provisioning.common.dto.configuration.StageCheckout
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateRef
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateSpec
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateValue
@@ -32,12 +34,27 @@ class ComponentProvisioningPropertiesTest {
     private val profile = Origin(profile = "p")
     private val template = Origin(componentTemplate = "t")
     private val spec = TemplateSpec("g:a:1")
+    private val extraStages = listOf(ExtraStage(name = "UAT"))
 
     @Test
     fun emptyCatalogueByDefault() {
         runner.run { context ->
             val properties = context.getBean(ComponentProvisioningProperties::class.java)
             assertTrue(properties.configurations.isEmpty())
+        }
+    }
+
+    @Test
+    fun buildChainIsDisabledByDefault() {
+        runner.run { context ->
+            assertFalse(context.getBean(ComponentProvisioningProperties::class.java).buildChain.enabled)
+        }
+    }
+
+    @Test
+    fun buildChainEnabledBinds() {
+        runner.withPropertyValues("component-provisioning.build-chain.enabled=true").run { context ->
+            assertTrue(context.getBean(ComponentProvisioningProperties::class.java).buildChain.enabled)
         }
     }
 
@@ -68,7 +85,7 @@ class ComponentProvisioningPropertiesTest {
             )
             assertNull(solution.repositories.single().urlRegex)
             assertNull(solution.repositories.single().useExisting)
-            val chain = solution.buildChain!!
+            val chain = solution.buildChain
             assertEquals("example-project", chain.parentProjectId)
             assertNull(chain.minorVersion)
             assertEquals(
@@ -76,8 +93,8 @@ class ComponentProvisioningPropertiesTest {
                     ExtraStage(
                         name = "Deploy to QA [Manual]",
                         template = "CDComponentDeploy",
-                        checkout = "compile",
-                        parametersFromCompile = listOf("DISTRIBUTION_ARTIFACTS_COORDINATES", "BUILD_VERSION"),
+                        checkout = StageCheckout.COMPILE,
+                        parametersFrom = mapOf("COMPILE" to listOf("DISTRIBUTION_ARTIFACTS_COORDINATES", "BUILD_VERSION")),
                     ),
                     ExtraStage(name = "UAT"),
                 ),
@@ -87,7 +104,7 @@ class ComponentProvisioningPropertiesTest {
             assertEquals("regular", regular.id)
             assertEquals(listOf(Origin(profile = "regular-external"), Origin(profile = "regular-internal")), regular.origins)
             assertTrue(regular.repositories.isEmpty())
-            assertNull(regular.buildChain)
+            assertEquals(BuildChain(), regular.buildChain)
 
             assertTrue(ww.selectable)
             assertEquals(Origin(componentTemplate = "ww", componentTemplateVersion = "2"), ww.origins.single())
@@ -106,7 +123,8 @@ class ComponentProvisioningPropertiesTest {
         origins: List<Origin> = emptyList(),
         repositories: List<RepositoryEntry> = emptyList(),
         version: Int = 1,
-    ) = ProvisioningConfiguration(id = id, version = version, origins = origins, repositories = repositories)
+        buildChain: BuildChain = BuildChain(),
+    ) = ProvisioningConfiguration(id = id, version = version, origins = origins, repositories = repositories, buildChain = buildChain)
 
     private fun problemsOf(vararg configurations: ProvisioningConfiguration): List<String> =
         assertThrows(IllegalArgumentException::class.java) {
@@ -177,6 +195,113 @@ class ComponentProvisioningPropertiesTest {
     @Test
     fun invalidUrlRegexIsRefused() =
         assertSingleProblem("not a valid regex", configuration("a", repositories = listOf(RepositoryEntry(urlRegex = "("))))
+
+    private fun stageOrderProblem(
+        expectedPart: String,
+        vararg stageOrder: String,
+    ) = assertSingleProblem(
+        expectedPart,
+        configuration("a", buildChain = BuildChain(stageOrder = stageOrder.toList(), extraStages = extraStages)),
+    )
+
+    @Test
+    fun validStageOrderIsAccepted() {
+        val chain = BuildChain(stageOrder = listOf("COMPILE", "UAT", "RC", "RELEASE"), extraStages = extraStages)
+        val properties = ComponentProvisioningProperties(listOf(configuration("a", buildChain = chain)))
+        assertEquals(chain, properties.configurations.single().buildChain)
+    }
+
+    @Test
+    fun missingStageOrderIsAccepted() {
+        ComponentProvisioningProperties(listOf(configuration("a", buildChain = BuildChain(extraStages = extraStages))))
+    }
+
+    @Test
+    fun stageOrderWithoutCompileIsRefused() = stageOrderProblem("missing 'COMPILE'", "RC", "UAT", "RELEASE")
+
+    @Test
+    fun stageOrderWithoutRcIsRefused() = stageOrderProblem("missing 'RC'", "COMPILE", "UAT", "RELEASE")
+
+    @Test
+    fun stageOrderWithoutReleaseIsRefused() = stageOrderProblem("missing 'RELEASE'", "COMPILE", "RC", "UAT")
+
+    @Test
+    fun stageOrderWithRepeatedEntryIsRefused() = stageOrderProblem("repeats 'UAT'", "COMPILE", "RC", "UAT", "UAT", "RELEASE")
+
+    @Test
+    fun stageOrderWithoutExtraStageIsRefused() = stageOrderProblem("missing 'UAT'", "COMPILE", "RC", "RELEASE")
+
+    @Test
+    fun stageOrderWithUnknownEntryIsRefused() = stageOrderProblem("unknown entry 'QA'", "COMPILE", "RC", "UAT", "QA", "RELEASE")
+
+    @Test
+    fun stageOrderWithReleaseNotLastIsRefused() = stageOrderProblem("RELEASE last", "COMPILE", "RC", "RELEASE", "UAT")
+
+    @Test
+    fun stageOrderWithRcBeforeCompileIsRefused() = stageOrderProblem("COMPILE before RC", "RC", "COMPILE", "UAT", "RELEASE")
+
+    private fun stagesProblem(
+        expectedPart: String,
+        vararg stages: ExtraStage,
+        stageOrder: List<String>? = null,
+    ) = assertSingleProblem(
+        expectedPart,
+        configuration("a", buildChain = BuildChain(stageOrder = stageOrder, extraStages = stages.toList())),
+    )
+
+    @Test
+    fun blankStageNameIsRefused() = stagesProblem("extra stage 1 has a blank name", ExtraStage(name = " "))
+
+    @Test
+    fun untrimmedStageNameIsRefused() = stagesProblem("'UAT ' has leading or trailing whitespace", ExtraStage(name = "UAT "))
+
+    @Test
+    fun duplicateStageNameIsRefused() = stagesProblem("'UAT' is used more than once", ExtraStage(name = "UAT"), ExtraStage(name = "UAT"))
+
+    @Test
+    fun reservedStageNameIsRefused() = stagesProblem("'RC' is reserved", ExtraStage(name = "RC"))
+
+    @Test
+    fun unknownParametersSourceIsRefused() =
+        stagesProblem(
+            "takes parameters from 'UAT', which is not COMPILE or RC",
+            ExtraStage(name = "QA", parametersFrom = mapOf("UAT" to listOf("A"))),
+        )
+
+    @Test
+    fun sourceAfterTheStageInTheDefaultOrderIsRefused() =
+        stagesProblem("'RC', which does not come before it", ExtraStage(name = "UAT", parametersFrom = mapOf("RC" to listOf("A"))))
+
+    @Test
+    fun sourceAfterTheStageInAStageOrderIsRefused() =
+        stagesProblem(
+            "'RC', which does not come before it",
+            ExtraStage(name = "UAT", parametersFrom = mapOf("RC" to listOf("A"))),
+            stageOrder = listOf("COMPILE", "UAT", "RC", "RELEASE"),
+        )
+
+    @Test
+    fun badParameterNameIsRefused() =
+        stagesProblem(
+            "parameter name 'A B' from 'COMPILE'",
+            ExtraStage(name = "UAT", parametersFrom = mapOf("COMPILE" to listOf("A_B", "A B"))),
+        )
+
+    @Test
+    fun parametersFromRcWithAFittingStageOrderIsAccepted() {
+        val chain =
+            BuildChain(
+                stageOrder = listOf("COMPILE", "RC", "UAT", "RELEASE"),
+                extraStages = listOf(ExtraStage(name = "UAT", parametersFrom = mapOf("RC" to listOf("A.b-1")))),
+            )
+        ComponentProvisioningProperties(listOf(configuration("a", buildChain = chain)))
+    }
+
+    @Test
+    fun parametersFromCompileWithoutAStageOrderIsAccepted() {
+        val chain = BuildChain(extraStages = listOf(ExtraStage(name = "UAT", parametersFrom = mapOf("COMPILE" to listOf("A")))))
+        ComponentProvisioningProperties(listOf(configuration("a", buildChain = chain)))
+    }
 
     @Test
     fun allProblemsAreReportedInOneMessage() {

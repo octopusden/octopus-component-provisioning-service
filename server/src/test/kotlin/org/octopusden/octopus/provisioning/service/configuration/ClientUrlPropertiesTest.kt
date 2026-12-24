@@ -19,20 +19,30 @@ class ClientUrlPropertiesTest {
     private val runner =
         ApplicationContextRunner()
             .withUserConfiguration(TestConfig::class.java)
-            .withPropertyValues("components-registry.url=https://registry.example.com")
+            .withPropertyValues(
+                "components-registry.url=https://registry.example.com",
+                "teamcity-automation-service.url=https://automation.example.com",
+            )
 
     @Test
-    fun automationUrlIsNullByDefault() {
-        runner.run { context ->
-            assertNull(context.getBean(TeamcityAutomationServiceProperties::class.java).url)
-        }
+    fun missingAutomationUrlFailsStartup() {
+        ApplicationContextRunner()
+            .withUserConfiguration(TestConfig::class.java)
+            .withPropertyValues("components-registry.url=https://registry.example.com")
+            .run { assertNotNull(it.startupFailure) }
+    }
+
+    @Test
+    fun blankAutomationUrlFailsStartup() {
+        runner.withPropertyValues("teamcity-automation-service.url= ").run { assertNotNull(it.startupFailure) }
     }
 
     @Test
     fun missingRegistryUrlFailsStartup() {
-        ApplicationContextRunner().withUserConfiguration(TestConfig::class.java).run { context ->
-            assertNotNull(context.startupFailure)
-        }
+        ApplicationContextRunner()
+            .withUserConfiguration(TestConfig::class.java)
+            .withPropertyValues("teamcity-automation-service.url=https://automation.example.com")
+            .run { context -> assertNotNull(context.startupFailure) }
     }
 
     @Test

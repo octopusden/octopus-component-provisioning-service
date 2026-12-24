@@ -24,5 +24,5 @@ data class ProvisioningConfiguration(
     /** Whether a caller may name this configuration for a component that has no origin. */
     val selectable: Boolean = false,
     val repositories: List<RepositoryEntry> = emptyList(),
-    val buildChain: BuildChain? = null,
+    val buildChain: BuildChain = BuildChain(),
 )

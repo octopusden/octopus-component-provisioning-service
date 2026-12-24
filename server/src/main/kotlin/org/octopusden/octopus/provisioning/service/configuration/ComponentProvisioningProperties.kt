@@ -26,11 +26,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class ComponentProvisioningProperties(
     val configurations: List<ProvisioningConfiguration> = emptyList(),
     val allowedTargets: AllowedTargets = AllowedTargets(),
+    val buildChain: BuildChainSettings = BuildChainSettings(),
 ) {
     init {
-        val problems = originProblems() + configurations.flatMap { it.identityProblems() + it.repositoryProblems() + it.markerProblems() }
+        val problems = originProblems() + configurations.flatMap { it.problems() }
         require(problems.isEmpty()) { "Invalid provisioning catalogue:\n" + problems.joinToString("\n") }
     }
+
+    private fun ProvisioningConfiguration.problems(): List<String> =
+        identityProblems() + repositoryProblems() + markerProblems() + buildChain.problems("Configuration '$id'")
 
     /** Each origin may be served by one configuration only; a template without a version counts as its own origin. */
     private fun originProblems(): List<String> {

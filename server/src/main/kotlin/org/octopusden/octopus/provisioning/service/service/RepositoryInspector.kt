@@ -12,6 +12,7 @@ import org.octopusden.octopus.provisioning.service.model.RepositoryTarget
 import org.octopusden.octopus.provisioning.service.model.TemplateSelection
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryState
 import org.octopusden.octopus.vcsfacade.client.common.dto.RepositoryStatus
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 
 @Service
@@ -22,7 +23,7 @@ class RepositoryInspector(
     /**
      * Classifies the repository of [target] from vcs-facade's state. Read-only: nothing is created or written.
      *
-     * - `useExisting`: `EXISTING`, vcs-facade is not called.
+     * - `useExisting`: `EXISTING`, vcs-facade is not called (see [confirmExists] for the check before a chain is created).
      * - A vcs-facade failure while reading: `UNKNOWN`. Any other failure propagates.
      * - Missing: `NOT_STARTED`.
      * - Present without our marker for [component]: `CONFLICT` with `REPOSITORY_EXISTS`.
@@ -42,6 +43,33 @@ class RepositoryInspector(
         configuration: ProvisioningConfiguration,
     ): RepositoryInspection {
         if (target.useExisting) return RepositoryInspection(ProvisioningState.EXISTING)
+        return readOrUnknown(target) { state -> classify(state, target, component, configuration) }
+    }
+
+    /**
+     * Confirms that the `useExisting` repository of [target] is there, from vcs-facade's state. Read-only.
+     *
+     * - Present: `EXISTING`, whatever its marker or content.
+     * - A vcs-facade failure while reading: `UNKNOWN`. Any other failure propagates.
+     *
+     * @throws ProvisioningException with [ErrorCode.INVALID_REQUEST] naming the URL when the repository is missing
+     */
+    fun confirmExists(target: RepositoryTarget): RepositoryInspection =
+        readOrUnknown(target) { state ->
+            if (state.status == RepositoryStatus.MISSING) {
+                throw ProvisioningException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    ErrorCode.INVALID_REQUEST,
+                    "The repository ${target.url} is chosen as useExisting but does not exist",
+                )
+            }
+            RepositoryInspection(ProvisioningState.EXISTING)
+        }
+
+    private fun readOrUnknown(
+        target: RepositoryTarget,
+        onState: (RepositoryState) -> RepositoryInspection,
+    ): RepositoryInspection {
         val state =
             try {
                 vcsClient.getState(target.url)
@@ -49,6 +77,15 @@ class RepositoryInspector(
                 if (e.errorCode != ErrorCode.VCS_FACADE_ERROR) throw e
                 return RepositoryInspection(ProvisioningState.UNKNOWN, e.message)
             }
+        return onState(state)
+    }
+
+    private fun classify(
+        state: RepositoryState,
+        target: RepositoryTarget,
+        component: ComponentDetail,
+        configuration: ProvisioningConfiguration,
+    ): RepositoryInspection {
         if (state.status == RepositoryStatus.MISSING) {
             val selection = templateSelector.select(target.template, component)
             return RepositoryInspection(

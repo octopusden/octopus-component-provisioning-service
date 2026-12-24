@@ -6,5 +6,7 @@ import org.octopusden.octopus.provisioning.common.dto.configuration.ExtraStage
 data class ResolvedBuildChain(
     val parentProjectId: ResolvedField<String>,
     val minorVersion: ResolvedField<String>,
+    val createRcForce: ResolvedField<Boolean>,
+    val createChecklist: ResolvedField<Boolean>,
     val extraStages: List<ExtraStage> = emptyList(),
 )

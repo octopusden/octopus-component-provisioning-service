@@ -4,8 +4,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.mockito.Mockito.doThrow
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
@@ -25,8 +28,10 @@ import org.octopusden.octopus.provisioning.service.client.dto.ComponentDetail
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentOrigin
 import org.octopusden.octopus.provisioning.service.client.dto.ComponentOriginType
 import org.octopusden.octopus.provisioning.service.client.dto.VcsEntry
+import org.octopusden.octopus.provisioning.service.configuration.BuildChainSettings
 import org.octopusden.octopus.provisioning.service.configuration.ComponentProvisioningProperties
 import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
+import org.octopusden.octopus.provisioning.service.model.BuildChainInspection
 import org.octopusden.octopus.provisioning.service.model.RepositoryInspection
 import org.octopusden.octopus.provisioning.service.model.RepositoryTarget
 import org.springframework.http.HttpStatus
@@ -51,36 +56,52 @@ class ProvisioningServiceTest {
             origins = listOf(Origin(profile = "regular")),
             buildChain = BuildChain(parentProjectId = "Root"),
         )
+    private val openChain = configuration.copy(buildChain = BuildChain())
     private val selectable = ProvisioningConfiguration(id = "chosen", version = 2, selectable = true)
     private val request = ProvisioningRequest()
+    private val openFields = BuildChainRequest(minorVersion = "1.0", createRcForce = false, createChecklist = true)
+    private val chainRequest = ProvisioningRequest(buildChain = openFields)
+    private val effectiveChain = configuration.buildChain.filledFrom(openFields)
     private var authorizerFails = false
-    private var authorizedUrls: List<String>? = null
+    private var parentRefused = false
     private var authorizedParent: String? = null
+    private var served = component
 
     private val authorizer =
         mock(ProvisioningAuthorizer::class.java) { invocation ->
             if (authorizerFails) throw forbidden
-            @Suppress("UNCHECKED_CAST")
-            authorizedUrls = (invocation.arguments[2] as (ComponentDetail) -> List<String>)(component)
-            authorizedParent = invocation.arguments[3] as String?
-            component
+            if (invocation.method.name == "authorizeBuildChainParent") {
+                if (parentRefused) throw forbidden
+                authorizedParent = invocation.arguments[0] as String
+                return@mock null
+            }
+            served
         }
     private val registry = mock(ComponentsRegistryClient::class.java)
     private val targets = mock(RepositoryTargets::class.java)
     private val inspector = mock(RepositoryInspector::class.java)
+    private val buildChainInspector = mock(BuildChainInspector::class.java)
     private val provisioner = mock(RepositoryProvisioner::class.java)
+    private val buildChainProvisioner = mock(BuildChainProvisioner::class.java)
     private val configurationService =
         ProvisioningConfigurationService(ComponentProvisioningProperties(configurations = listOf(configuration, selectable)))
-    private val service =
-        ProvisioningService(
+    private val service = serviceWith(enabled = false)
+
+    private fun serviceWith(enabled: Boolean): ProvisioningService {
+        val properties = ComponentProvisioningProperties(buildChain = BuildChainSettings(enabled))
+        return ProvisioningService(
             authorizer,
             registry,
             configurationService,
-            RequestFieldChecker(configurationService),
+            RequestFieldChecker(configurationService, properties),
             targets,
             inspector,
+            buildChainInspector,
             provisioner,
+            buildChainProvisioner,
+            properties,
         )
+    }
 
     private fun target(url: String) = RepositoryTarget(url, "main", false, null)
 
@@ -131,12 +152,245 @@ class ProvisioningServiceTest {
     }
 
     @Test
-    fun authorisesWithTheUrlsOfTheComponentAndTheRequestedParentProject() {
+    fun authorisesWithTheCallersToken() {
         plan()
-        service.provision("id-1", "token", ProvisioningRequest(buildChain = BuildChainRequest(parentProjectId = "Root")))
-        assertEquals(listOf(urlA, urlB), authorizedUrls)
-        assertEquals("Root", authorizedParent)
+        service.provision("id-1", "token", request)
         assertEquals("token", calls(authorizer, "authorize").single().arguments[1])
+    }
+
+    @Test
+    fun withTheBuildChainEnabledTheFixedParentProjectIsAuthorisedEvenWhenTheRequestGivesNone() {
+        val asked = ProvisioningRequest(buildChain = openFields)
+        plan(asked = asked)
+        chainIs(ProvisioningState.DONE)
+        serviceWith(enabled = true).provision("id-1", "token", asked)
+        assertEquals("Root", authorizedParent)
+    }
+
+    @Test
+    fun aRefusedParentProjectIsForbiddenBeforeAnythingIsPreparedWrittenOrCreated() {
+        parentRefused = true
+        assertProblem(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN) { serviceWith(enabled = true).provision("id-1", "token", chainRequest) }
+        verifyNoInteractions(targets, inspector, buildChainInspector, provisioner, buildChainProvisioner)
+    }
+
+    @Test
+    fun withTheBuildChainEnabledAnOpenParentProjectIsTheRequestedOne() {
+        val asked = ProvisioningRequest(configurationId = "chosen", buildChain = openFields.copy(parentProjectId = "Requested"))
+        served = component.copy(origin = null)
+        `when`(targets.of(served, selectable, asked)).thenReturn(emptyList())
+        `when`(buildChainInspector.inspect(served, selectable, "Requested", "1.0")).thenReturn(BuildChainInspection(ProvisioningState.DONE))
+        serviceWith(enabled = true).provision("id-1", "token", asked)
+        assertEquals("Requested", authorizedParent)
+    }
+
+    @Test
+    fun withTheBuildChainEnabledAnOpenFieldWithoutAValueIsInvalidBeforeAnyInspection() {
+        assertProblem(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST) {
+            serviceWith(enabled = true).provision("id-1", "token", request)
+        }
+        verifyNoInteractions(targets, inspector, provisioner)
+    }
+
+    @Test
+    fun withTheBuildChainDisabledTheParentProjectIsNeverAuthorised() {
+        val asked = ProvisioningRequest(buildChain = BuildChainRequest(parentProjectId = "Root"))
+        plan(asked = asked)
+        service.provision("id-1", "token", asked)
+        plan()
+        service.provision("id-1", "token", request)
+        assertEquals(0, calls(authorizer, "authorizeBuildChainParent").size)
+    }
+
+    private fun enabledService() = serviceWith(enabled = true)
+
+    private fun chainIs(
+        state: ProvisioningState,
+        detail: String? = null,
+    ) {
+        `when`(buildChainInspector.inspect(component, configuration, "Root", "1.0")).thenReturn(BuildChainInspection(state, detail))
+    }
+
+    private fun assertNoChainCall() {
+        verifyNoInteractions(buildChainProvisioner)
+    }
+
+    @Test
+    fun withTheBuildChainEnabledTheRepositoriesAreCreatedBeforeTheChainAndTheChainIsDone() {
+        val missing = inspection(ProvisioningState.NOT_STARTED, marker = "ma")
+        plan(urlA to missing, asked = chainRequest)
+        chainIs(ProvisioningState.NOT_STARTED)
+        val status = enabledService().provision("id-1", "token", chainRequest)
+        val order = inOrder(provisioner, buildChainProvisioner)
+        order.verify(provisioner).create(target(urlA), missing, null)
+        order.verify(buildChainProvisioner).create(component, configuration, effectiveChain)
+        assertEquals(BuildChainStatus(ProvisioningState.DONE), status.buildChain)
+        assertEquals(listOf(RepositoryStatus(urlA, ProvisioningState.DONE)), status.repositories)
+    }
+
+    @Test
+    fun theChainIsReadWithTheEffectiveValuesBeforeAnythingIsPrepared() {
+        plan(urlA to inspection(ProvisioningState.NOT_STARTED, marker = "ma"), asked = chainRequest)
+        chainIs(ProvisioningState.DONE)
+        enabledService().provision("id-1", "token", chainRequest)
+        verify(buildChainInspector).inspect(component, configuration, "Root", "1.0")
+    }
+
+    @Test
+    fun aRetryAfterAFailedChainCreateTouchesNoFinishedRepositoryAndCreatesTheChain() {
+        plan(urlA to inspection(ProvisioningState.DONE), urlB to inspection(ProvisioningState.EXISTING), asked = chainRequest)
+        chainIs(ProvisioningState.NOT_STARTED)
+        val failure = ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.TEAMCITY_AUTOMATION_ERROR, "down")
+        doThrow(failure).`when`(buildChainProvisioner).create(component, configuration, effectiveChain)
+        assertEquals(failure, assertThrows<ProvisioningException> { enabledService().provision("id-1", "token", chainRequest) })
+        assertNothingWritten()
+    }
+
+    @Test
+    fun aRepositoryCreateThatFailsLeavesTheChainUncreated() {
+        val first = inspection(ProvisioningState.NOT_STARTED, marker = "ma")
+        plan(urlA to first, asked = chainRequest)
+        chainIs(ProvisioningState.NOT_STARTED)
+        val failure = ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.VCS_FACADE_ERROR, "down")
+        `when`(provisioner.create(target(urlA), first, null)).thenThrow(failure)
+        assertEquals(failure, assertThrows<ProvisioningException> { enabledService().provision("id-1", "token", chainRequest) })
+        assertNoChainCall()
+    }
+
+    @Test
+    fun aConflictingChainIs409BeforeAnythingIsPreparedOrWritten() {
+        plan(urlA to inspection(ProvisioningState.NOT_STARTED, marker = "ma"), asked = chainRequest)
+        chainIs(ProvisioningState.CONFLICT, "Project 'P' differs")
+        val e =
+            assertProblem(HttpStatus.CONFLICT, ErrorCode.BUILD_CHAIN_CONFLICT) {
+                enabledService().provision("id-1", "token", chainRequest)
+            }
+        assertEquals("Project 'P' differs", e.message)
+        assertNothingWritten()
+        assertNoChainCall()
+    }
+
+    @Test
+    fun anUnreadableChainIs502BeforeAnythingIsPreparedOrWritten() {
+        plan(urlA to inspection(ProvisioningState.NOT_STARTED, marker = "ma"), asked = chainRequest)
+        chainIs(ProvisioningState.UNKNOWN, "teamcity-automation-service failed")
+        val e =
+            assertProblem(HttpStatus.BAD_GATEWAY, ErrorCode.TEAMCITY_AUTOMATION_ERROR) {
+                enabledService().provision("id-1", "token", chainRequest)
+            }
+        assertEquals("teamcity-automation-service failed", e.message)
+        assertNothingWritten()
+        assertNoChainCall()
+    }
+
+    @Test
+    fun aFinishedChainIsNotCreatedAgain() {
+        plan(asked = chainRequest)
+        chainIs(ProvisioningState.DONE)
+        val status = enabledService().provision("id-1", "token", chainRequest)
+        assertEquals(BuildChainStatus(ProvisioningState.DONE), status.buildChain)
+        assertNoChainCall()
+    }
+
+    @Test
+    fun anExistingChainIsNotCreatedAndItsDetailIsReported() {
+        plan(asked = chainRequest)
+        chainIs(ProvisioningState.EXISTING, "Older build chains exist: 'P_1'")
+        val status = enabledService().provision("id-1", "token", chainRequest)
+        assertEquals(BuildChainStatus(ProvisioningState.EXISTING, "Older build chains exist: 'P_1'"), status.buildChain)
+        assertNoChainCall()
+    }
+
+    private fun existingTarget(url: String) = RepositoryTarget(url, "main", true, null)
+
+    private fun planExisting(
+        url: String,
+        confirmed: RepositoryInspection,
+    ) {
+        `when`(targets.of(component, configuration, chainRequest)).thenReturn(listOf(existingTarget(url)))
+        `when`(inspector.confirmExists(existingTarget(url))).thenReturn(confirmed)
+        `when`(inspector.inspect(existingTarget(url), component, configuration)).thenReturn(inspection(ProvisioningState.EXISTING))
+    }
+
+    @Test
+    fun aUseExistingRepositoryIsConfirmedWhileTheStepIsEnabledAndTheChainIsCreatedOnIt() {
+        planExisting(urlA, inspection(ProvisioningState.EXISTING))
+        chainIs(ProvisioningState.NOT_STARTED)
+        val status = enabledService().provision("id-1", "token", chainRequest)
+        verify(inspector).confirmExists(existingTarget(urlA))
+        verify(inspector, never()).inspect(existingTarget(urlA), component, configuration)
+        verify(buildChainProvisioner).create(component, configuration, effectiveChain)
+        assertEquals(listOf(RepositoryStatus(urlA, ProvisioningState.EXISTING)), status.repositories)
+        assertEquals(BuildChainStatus(ProvisioningState.DONE), status.buildChain)
+        assertNothingWritten()
+    }
+
+    @Test
+    fun aMissingUseExistingRepositoryIsInvalidAndNothingIsPreparedWrittenOrCreated() {
+        planExisting(urlA, inspection(ProvisioningState.EXISTING))
+        val missing = ProvisioningException(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST, "missing $urlA")
+        `when`(inspector.confirmExists(existingTarget(urlA))).thenThrow(missing)
+        val e = assertProblem(HttpStatus.UNPROCESSABLE_ENTITY, ErrorCode.INVALID_REQUEST) {
+            enabledService().provision("id-1", "token", chainRequest)
+        }
+        assertTrue(e.message!!.contains(urlA), e.message)
+        assertNothingWritten()
+        verifyNoInteractions(buildChainInspector)
+        assertNoChainCall()
+    }
+
+    @Test
+    fun anUnreadableUseExistingRepositoryIsBadGatewayAndNothingIsWritten() {
+        planExisting(urlA, inspection(ProvisioningState.UNKNOWN, "vcs-facade failed"))
+        val e = assertProblem(HttpStatus.BAD_GATEWAY, ErrorCode.VCS_FACADE_ERROR) {
+            enabledService().provision("id-1", "token", chainRequest)
+        }
+        assertEquals("Repository $urlA: vcs-facade failed", e.message)
+        assertNothingWritten()
+        assertNoChainCall()
+    }
+
+    @Test
+    fun withTheBuildChainDisabledAUseExistingRepositoryIsNotConfirmed() {
+        `when`(targets.of(component, configuration, request)).thenReturn(listOf(existingTarget(urlA)))
+        `when`(inspector.inspect(existingTarget(urlA), component, configuration)).thenReturn(inspection(ProvisioningState.EXISTING))
+        service.provision("id-1", "token", request)
+        verify(inspector, never()).confirmExists(existingTarget(urlA))
+    }
+
+    @Test
+    fun statusNeverConfirmsAUseExistingRepositoryEvenWithTheStepEnabled() {
+        `when`(registry.getComponent("id-1", "token")).thenReturn(component)
+        `when`(targets.of(component, configuration, request)).thenReturn(listOf(existingTarget(urlA)))
+        `when`(inspector.inspect(existingTarget(urlA), component, configuration)).thenReturn(inspection(ProvisioningState.EXISTING))
+        enabledService().getStatus("id-1", "token")
+        verify(inspector, never()).confirmExists(existingTarget(urlA))
+    }
+
+    @Test
+    fun aRepositoryConflictCreatesNoChain() {
+        plan(urlA to inspection(ProvisioningState.CONFLICT, "foreign", ErrorCode.REPOSITORY_EXISTS), asked = chainRequest)
+        assertProblem(HttpStatus.CONFLICT, ErrorCode.REPOSITORY_EXISTS) { enabledService().provision("id-1", "token", chainRequest) }
+        assertNoChainCall()
+    }
+
+    @Test
+    fun withTheBuildChainDisabledTheChainIsNeitherReadNorCreated() {
+        plan(urlA to inspection(ProvisioningState.NOT_STARTED, marker = "ma"))
+        val status = service.provision("id-1", "token", request)
+        assertEquals(BuildChainStatus(ProvisioningState.NOT_STARTED), status.buildChain)
+        verifyNoInteractions(buildChainInspector)
+        assertNoChainCall()
+    }
+
+    @Test
+    fun filledFromTakesOpenFieldsFromTheRequestAndKeepsFixedOnes() {
+        val chain = BuildChain(parentProjectId = "Root", createChecklist = false)
+        assertEquals(
+            BuildChain(parentProjectId = "Root", minorVersion = "1.0", createRcForce = false, createChecklist = false),
+            chain.filledFrom(BuildChainRequest("Other", "1.0", createRcForce = false, createChecklist = true)),
+        )
+        assertEquals(chain, chain.filledFrom(null))
     }
 
     @Test
@@ -158,10 +412,13 @@ class ProvisioningServiceTest {
                 noOriginAuthorizer,
                 registry,
                 configurationService,
-                RequestFieldChecker(configurationService),
+                RequestFieldChecker(configurationService, ComponentProvisioningProperties()),
                 targets,
                 inspector,
+                buildChainInspector,
                 provisioner,
+                buildChainProvisioner,
+                ComponentProvisioningProperties(),
             ).provision("id-1", "token", asked)
         assertEquals("chosen", status.configurationId)
         assertEquals(2, status.configurationVersion)
@@ -335,5 +592,76 @@ class ProvisioningServiceTest {
     fun statusOfAComponentWithoutVcsEntriesGivesAnEmptyList() {
         planStatus()
         assertTrue(service.getStatus("id-1", "token").repositories.isEmpty())
+    }
+
+    private fun statusWithChain(
+        enabled: Boolean,
+        used: ProvisioningConfiguration,
+        asked: BuildChainRequest = BuildChainRequest(),
+    ): ProvisioningStatus {
+        `when`(registry.getComponent("id-1", "token")).thenReturn(component)
+        val configurations = ProvisioningConfigurationService(ComponentProvisioningProperties(configurations = listOf(used)))
+        val properties = ComponentProvisioningProperties(buildChain = BuildChainSettings(enabled))
+        val chainService =
+            ProvisioningService(
+                authorizer,
+                registry,
+                configurations,
+                RequestFieldChecker(configurations, properties),
+                targets,
+                inspector,
+                buildChainInspector,
+                provisioner,
+                buildChainProvisioner,
+                properties,
+            )
+        `when`(targets.of(component, used, request)).thenReturn(emptyList())
+        return chainService.getStatus("id-1", "token", asked)
+    }
+
+    @Test
+    fun statusOfTheBuildChainIsNotStartedAndNotReadWhileTheStepIsDisabled() {
+        val status = statusWithChain(enabled = false, used = configuration.copy(buildChain = BuildChain("Root", "1.0")))
+        assertEquals(BuildChainStatus(ProvisioningState.NOT_STARTED), status.buildChain)
+        verifyNoInteractions(buildChainInspector)
+    }
+
+    @Test
+    fun statusReadsTheBuildChainWithTheFixedValues() {
+        val fixed = configuration.copy(buildChain = BuildChain("Root", "1.0"))
+        `when`(buildChainInspector.inspect(component, fixed, "Root", "1.0"))
+            .thenReturn(BuildChainInspection(ProvisioningState.CONFLICT, "differs"))
+        val status = statusWithChain(enabled = true, used = fixed)
+        assertEquals(BuildChainStatus(ProvisioningState.CONFLICT, "differs"), status.buildChain)
+    }
+
+    @Test
+    fun statusReadsTheBuildChainWithTheOpenValuesOfTheCaller() {
+        `when`(buildChainInspector.inspect(component, openChain, "Team", "2.1")).thenReturn(BuildChainInspection(ProvisioningState.DONE))
+        val status = statusWithChain(enabled = true, used = openChain, asked = BuildChainRequest("Team", "2.1"))
+        assertEquals(BuildChainStatus(ProvisioningState.DONE), status.buildChain)
+    }
+
+    @Test
+    fun statusFixedBuildChainValuesWinOverDifferentOnesOfTheCaller() {
+        val fixed = configuration.copy(buildChain = BuildChain("Root", "1.0"))
+        `when`(buildChainInspector.inspect(component, fixed, "Root", "1.0")).thenReturn(BuildChainInspection(ProvisioningState.DONE))
+        val status = statusWithChain(enabled = true, used = fixed, asked = BuildChainRequest("Other", "9.9"))
+        assertEquals(ProvisioningState.DONE, status.buildChain?.state)
+    }
+
+    @Test
+    fun statusOfTheBuildChainIsUnknownWithoutAnOpenValueAndNotRead() {
+        val status = statusWithChain(enabled = true, used = openChain, asked = BuildChainRequest(parentProjectId = " "))
+        assertEquals(ProvisioningState.UNKNOWN, status.buildChain?.state)
+        assertTrue(status.buildChain!!.detail!!.contains("parentProjectId and minorVersion"), status.buildChain?.detail)
+        verifyNoInteractions(buildChainInspector)
+    }
+
+    @Test
+    fun statusNamesOnlyTheMissingBuildChainValue() {
+        val status = statusWithChain(enabled = true, used = openChain, asked = BuildChainRequest(parentProjectId = "Team"))
+        assertTrue(status.buildChain!!.detail!!.contains("minorVersion") && !status.buildChain!!.detail!!.contains("parentProjectId"))
+        verifyNoInteractions(buildChainInspector)
     }
 }
