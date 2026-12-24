@@ -8,7 +8,8 @@ Endpoints:
 - `GET /rest/api/1/configurations` returns the catalogue as configured.
 - `GET /rest/api/1/configurations?profile=…` (or `?componentTemplate=…&componentTemplateVersion=…`), with
   `url=…` repeatable, returns the configuration that serves the origin, each field fixed or open. Not
-  implemented yet: answers 501.
+  implemented yet: answers 501. A parameter combination that is not allowed answers 400; an origin with no
+  configuration answers 422.
 - `GET /rest/api/1/components/{id}/provisioning` returns the provisioning status of a component. Not
   implemented yet: answers 501.
 - `POST /rest/api/1/components/{id}/provisioning` provisions the component, or continues after a failure; it is
@@ -22,7 +23,7 @@ See [docs/architecture.md](docs/architecture.md) for how the modules and package
 
 ## Modules
 
-- `common`: the catalogue DTOs, with no framework dependencies. It is published to the shared GitHub Packages
+- `common`: the catalogue DTOs, with only Jackson annotations as a dependency. It is published to the shared GitHub Packages
   registry as `org.octopusden.octopus.provisioning:common`.
 - `server` (Gradle project `component-provisioning-service`): the Spring Boot service, built into a Docker
   image `octopusden/component-provisioning-service`.

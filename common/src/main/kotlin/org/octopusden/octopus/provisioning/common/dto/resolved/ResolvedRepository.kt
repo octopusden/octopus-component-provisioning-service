@@ -10,6 +10,6 @@ import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateRef
 data class ResolvedRepository(
     val url: String,
     val entry: RepositoryEntry? = null,
-    val useExisting: ResolvedField,
+    val useExisting: ResolvedField<Boolean>,
     val template: TemplateRef? = null,
 )
