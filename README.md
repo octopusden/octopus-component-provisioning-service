@@ -118,6 +118,11 @@ The `buildChain` block holds these fields. Leaving out `buildChain` means every 
   resolved view.
 - **`extraStages`** each have a `name`, an optional `template`, a `checkout` (`compile` or `none`, default `none`) and
   `parametersFrom`: a map from an earlier stage (`COMPILE` or `RC`) to the parameter names taken from it.
+  A name is not blank, has no leading or trailing whitespace, is unique and is not `COMPILE`, `RC` or `RELEASE`. Each
+  `parametersFrom` source is `COMPILE` or `RC` and comes before the stage in the stage order (`stageOrder` when given,
+  else `COMPILE`, the extra stages in list order, `RC`, `RELEASE`; so taking from `RC` needs a `stageOrder` that puts
+  the stage after `RC`). A parameter name fully matches `[A-Za-z0-9._-]+`. A catalogue that breaks these rules does not
+  load.
 - **`stageOrder`** is optional. When given, it must list `COMPILE`, `RC`, `RELEASE` and every extra stage name, each
   once and nothing else, with `COMPILE` before `RC`, `RC` before `RELEASE`, and `RELEASE` last. A catalogue that breaks
   this does not load. `RC` is required in the order, not in the chain: teamcity-automation creates the RC stage only

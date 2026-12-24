@@ -240,6 +240,69 @@ class ComponentProvisioningPropertiesTest {
     @Test
     fun stageOrderWithRcBeforeCompileIsRefused() = stageOrderProblem("COMPILE before RC", "RC", "COMPILE", "UAT", "RELEASE")
 
+    private fun stagesProblem(
+        expectedPart: String,
+        vararg stages: ExtraStage,
+        stageOrder: List<String>? = null,
+    ) = assertSingleProblem(
+        expectedPart,
+        configuration("a", buildChain = BuildChain(stageOrder = stageOrder, extraStages = stages.toList())),
+    )
+
+    @Test
+    fun blankStageNameIsRefused() = stagesProblem("extra stage 1 has a blank name", ExtraStage(name = " "))
+
+    @Test
+    fun untrimmedStageNameIsRefused() = stagesProblem("'UAT ' has leading or trailing whitespace", ExtraStage(name = "UAT "))
+
+    @Test
+    fun duplicateStageNameIsRefused() = stagesProblem("'UAT' is used more than once", ExtraStage(name = "UAT"), ExtraStage(name = "UAT"))
+
+    @Test
+    fun reservedStageNameIsRefused() = stagesProblem("'RC' is reserved", ExtraStage(name = "RC"))
+
+    @Test
+    fun unknownParametersSourceIsRefused() =
+        stagesProblem(
+            "takes parameters from 'UAT', which is not COMPILE or RC",
+            ExtraStage(name = "QA", parametersFrom = mapOf("UAT" to listOf("A"))),
+        )
+
+    @Test
+    fun sourceAfterTheStageInTheDefaultOrderIsRefused() =
+        stagesProblem("'RC', which does not come before it", ExtraStage(name = "UAT", parametersFrom = mapOf("RC" to listOf("A"))))
+
+    @Test
+    fun sourceAfterTheStageInAStageOrderIsRefused() =
+        stagesProblem(
+            "'RC', which does not come before it",
+            ExtraStage(name = "UAT", parametersFrom = mapOf("RC" to listOf("A"))),
+            stageOrder = listOf("COMPILE", "UAT", "RC", "RELEASE"),
+        )
+
+    @Test
+    fun badParameterNameIsRefused() =
+        stagesProblem(
+            "parameter name 'A B' from 'COMPILE'",
+            ExtraStage(name = "UAT", parametersFrom = mapOf("COMPILE" to listOf("A_B", "A B"))),
+        )
+
+    @Test
+    fun parametersFromRcWithAFittingStageOrderIsAccepted() {
+        val chain =
+            BuildChain(
+                stageOrder = listOf("COMPILE", "RC", "UAT", "RELEASE"),
+                extraStages = listOf(ExtraStage(name = "UAT", parametersFrom = mapOf("RC" to listOf("A.b-1")))),
+            )
+        ComponentProvisioningProperties(listOf(configuration("a", buildChain = chain)))
+    }
+
+    @Test
+    fun parametersFromCompileWithoutAStageOrderIsAccepted() {
+        val chain = BuildChain(extraStages = listOf(ExtraStage(name = "UAT", parametersFrom = mapOf("COMPILE" to listOf("A")))))
+        ComponentProvisioningProperties(listOf(configuration("a", buildChain = chain)))
+    }
+
     @Test
     fun allProblemsAreReportedInOneMessage() {
         val problems =
