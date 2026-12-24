@@ -112,8 +112,8 @@ class ProvisioningService(
      * continues. One request sends at most one create for the build chain: when that fails the repositories stay, and a
      * repeated request creates the chain only if it still reads it as not started. After a partly created chain the next
      * request finds it incomplete, which is a conflict for an operator to resolve. While the build chain step is
-     * enabled, the build chain parent project in effect (the fixed one, else the requested one) must also be allowed.
-     * While it is disabled the build chain is neither read nor created and is reported `NOT_STARTED`.
+     * enabled, a parent project that teamcity-automation-service refuses is only found when the chain is created, after
+     * the repositories. While it is disabled the build chain is neither read nor created and is reported `NOT_STARTED`.
      *
      * A write failure throws, so the build chain is only reached when every repository is done or existing.
      *
@@ -122,7 +122,8 @@ class ProvisioningService(
      * teamcity-automation-service cannot build a chain for the component (found when the chain is created, after the
      * repositories); with [HttpStatus.CONFLICT] when a repository or the build chain conflicts; with
      * [HttpStatus.BAD_GATEWAY] and [ErrorCode.VCS_FACADE_ERROR] or [ErrorCode.TEAMCITY_AUTOMATION_ERROR] when one
-     * could not be read
+     * could not be read, or when teamcity-automation-service refuses the build chain parent project as the chain is
+     * created
      */
     fun provision(
         componentId: String,
@@ -133,8 +134,6 @@ class ProvisioningService(
         val configuration = configurationService.select(component.toOrigin(), request.configurationId)
         requestFieldChecker.check(configuration, request)
         val buildChain = configuration.buildChain.filledFrom(request.buildChain)
-        // while enabled, the checker has refused an open build chain field without a value
-        if (buildChainEnabled) authorizer.authorizeBuildChainParent(requireNotNull(buildChain.parentProjectId))
         val targets = repositoryTargets.of(component, configuration, request)
         val inspections =
             targets.map { target ->
@@ -167,6 +166,7 @@ class ProvisioningService(
         configuration: ProvisioningConfiguration,
         buildChain: BuildChain,
     ): BuildChainInspection {
+        // while enabled, the checker has refused an open build chain field without a value
         val parent = requireNotNull(buildChain.parentProjectId)
         val inspection = buildChainInspector.inspect(component, configuration, parent, requireNotNull(buildChain.minorVersion))
         val code =
