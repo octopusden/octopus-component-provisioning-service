@@ -1,4 +1,4 @@
-package org.octopusden.octopus.provisioning.service.service
+package org.octopusden.octopus.provisioning.service.exception
 
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.springframework.http.HttpStatus

@@ -3,10 +3,13 @@ package org.octopusden.octopus.provisioning.service.configuration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.octopusden.octopus.provisioning.common.dto.configuration.ExtraStage
 import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
+import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
+import org.octopusden.octopus.provisioning.common.dto.configuration.RepositoryEntry
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateRef
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer
@@ -22,6 +25,9 @@ class ComponentProvisioningPropertiesTest {
         ApplicationContextRunner()
             .withInitializer(ConfigDataApplicationContextInitializer())
             .withUserConfiguration(TestConfig::class.java)
+
+    private val profile = Origin(profile = "p")
+    private val template = Origin(componentTemplate = "t")
 
     @Test
     fun emptyCatalogueByDefault() {
@@ -85,5 +91,91 @@ class ComponentProvisioningPropertiesTest {
             assertNull(default.useExisting)
             assertEquals(TemplateRef(gav = "com.example:ww-template:1.0"), default.template)
         }
+    }
+
+    private fun configuration(
+        id: String,
+        origins: List<Origin> = emptyList(),
+        repositories: List<RepositoryEntry> = emptyList(),
+    ) = ProvisioningConfiguration(id = id, version = 1, origins = origins, repositories = repositories)
+
+    private fun problemsOf(vararg configurations: ProvisioningConfiguration): List<String> =
+        assertThrows(IllegalArgumentException::class.java) {
+            ComponentProvisioningProperties(configurations.toList())
+        }.message!!.lines().drop(1)
+
+    private fun assertSingleProblem(
+        expectedPart: String,
+        vararg configurations: ProvisioningConfiguration,
+    ) {
+        val problems = problemsOf(*configurations)
+        assertEquals(1, problems.size, problems.toString())
+        assertTrue(problems.single().contains(expectedPart), problems.single())
+    }
+
+    @Test
+    fun validCatalogueIsAccepted() {
+        val repositories = listOf(RepositoryEntry(urlRegex = "a.*"), RepositoryEntry(urlRegex = "b.*"), RepositoryEntry())
+        val properties =
+            ComponentProvisioningProperties(
+                listOf(
+                    configuration("a", listOf(profile, template), repositories),
+                    configuration("b", listOf(Origin(componentTemplate = "t", componentTemplateVersion = "1"))),
+                ),
+            )
+        assertEquals(2, properties.configurations.size)
+    }
+
+    @Test
+    fun sameProfileTwiceIsRefused() = assertSingleProblem("'b'", configuration("a", listOf(profile)), configuration("b", listOf(profile)))
+
+    @Test
+    fun sameTemplateWithoutVersionTwiceIsRefused() =
+        assertSingleProblem("'b'", configuration("a", listOf(template)), configuration("b", listOf(template)))
+
+    @Test
+    fun sameTemplateVersionTwiceIsRefused() {
+        val versioned = Origin(componentTemplate = "t", componentTemplateVersion = "1")
+        assertSingleProblem("'b'", configuration("a", listOf(versioned)), configuration("b", listOf(versioned)))
+    }
+
+    @Test
+    fun originWithBothProfileAndTemplateIsRefused() =
+        assertSingleProblem("exactly one", configuration("a", listOf(Origin(profile = "p", componentTemplate = "t"))))
+
+    @Test
+    fun originWithNeitherProfileNorTemplateIsRefused() = assertSingleProblem("exactly one", configuration("a", listOf(Origin())))
+
+    @Test
+    fun templateVersionWithoutTemplateIsRefused() =
+        assertSingleProblem("componentTemplateVersion", configuration("a", listOf(Origin(profile = "p", componentTemplateVersion = "1"))))
+
+    @Test
+    fun twoDefaultRepositoryEntriesAreRefused() =
+        assertSingleProblem("default", configuration("a", repositories = listOf(RepositoryEntry(), RepositoryEntry())))
+
+    @Test
+    fun entryAfterDefaultIsRefused() =
+        assertSingleProblem("'a'", configuration("a", repositories = listOf(RepositoryEntry(), RepositoryEntry(urlRegex = "x"))))
+
+    @Test
+    fun repeatedUrlRegexIsRefused() =
+        assertSingleProblem(
+            "repeats",
+            configuration("a", repositories = listOf(RepositoryEntry(urlRegex = "x"), RepositoryEntry(urlRegex = "x"))),
+        )
+
+    @Test
+    fun invalidUrlRegexIsRefused() =
+        assertSingleProblem("not a valid regex", configuration("a", repositories = listOf(RepositoryEntry(urlRegex = "("))))
+
+    @Test
+    fun allProblemsAreReportedInOneMessage() {
+        val problems =
+            problemsOf(
+                configuration("a", listOf(profile), listOf(RepositoryEntry(urlRegex = "("))),
+                configuration("b", listOf(profile, Origin())),
+            )
+        assertEquals(3, problems.size, problems.toString())
     }
 }

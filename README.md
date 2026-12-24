@@ -7,8 +7,9 @@ Endpoints:
 
 - `GET /rest/api/1/configurations` returns the catalogue as configured.
 - `GET /rest/api/1/configurations?profile=…` (or `?componentTemplate=…&componentTemplateVersion=…`), with
-  `url=…` repeatable, returns the configuration that serves the origin, each field fixed or open. Not
-  implemented yet: answers 501. A parameter combination that is not allowed answers 400; an origin with no
+  `url=…` repeatable, returns the configuration that serves the origin, each field fixed or open, and
+  for each URL the repository entry that matched it (the first whose `urlRegex` matches the whole URL, else the
+  default entry). It reads the catalogue only. A parameter combination that is not allowed answers 400; an origin with no
   configuration answers 422.
 - `GET /rest/api/1/components/{id}/provisioning` returns the provisioning status of a component. Not
   implemented yet: answers 501.
@@ -53,9 +54,14 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `technical-account.username`, `technical-account.password` | The technical account (from Vault) for vcs-facade and teamcity-automation-service, sent as HTTP Basic auth through the gateway; not used yet |
 | `octopus-security.roles` | Role to permission map; by default `ROLE_COMPONENTS_REGISTRY_EDITOR` and `ROLE_COMPONENTS_REGISTRY_TEMPLATE_CREATOR` map to `PROVISION_COMPONENTS`; it must not be empty |
 | `component-provisioning.configurations` | The catalogue: a list of provisioning configurations |
-| `vcs-facade.url`, `teamcity-automation-service.url`, `components-registry.url` | Base URLs of the services to call; declared, not used yet |
+| `component-provisioning.allowed-targets.repository-groups` | The projects or organisations (the group of a repository SSH URL as vcs-facade resolves it: the path before the repository name, which may be several segments such as `team/sub`, with a leading `scm/` ignored; compared ignoring case) provisioning may create repositories in; empty allows nothing |
+| `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared ignoring case); empty allows nothing |
+| `components-registry.url` | Base URL of the components registry (required: startup fails without it); used for the component detail call, made with the caller's token |
+| `vcs-facade.url`, `teamcity-automation-service.url` | Base URLs of the services to call; declared, not used yet |
 
-The catalogue is served as written and is not validated. A catalogue entry looks like this:
+Both allowed-targets lists default to empty, so provisioning is refused until they are configured.
+
+The catalogue is validated at startup; an invalid one stops the application with a message listing every problem. A catalogue entry looks like this:
 
 ```yaml
 component-provisioning:

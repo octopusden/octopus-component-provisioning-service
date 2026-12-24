@@ -7,7 +7,7 @@ import org.mockito.Mockito.`when`
 import org.octopusden.cloud.commons.security.client.AuthServerClient
 import org.octopusden.octopus.provisioning.common.dto.error.ErrorCode
 import org.octopusden.octopus.provisioning.service.configuration.WebSecurityConfig
-import org.octopusden.octopus.provisioning.service.service.ProvisioningException
+import org.octopusden.octopus.provisioning.service.exception.ProvisioningException
 import org.octopusden.octopus.provisioning.service.service.ProvisioningService
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
