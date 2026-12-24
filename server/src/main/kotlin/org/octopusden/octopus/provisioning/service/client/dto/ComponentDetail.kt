@@ -10,7 +10,18 @@ data class ComponentDetail(
     val name: String,
     val canEdit: Boolean? = null,
     val origin: ComponentOrigin? = null,
+    val displayName: String? = null,
+    val labels: Set<String> = emptySet(),
+    val configurations: List<ComponentConfiguration> = emptyList(),
 ) {
+    /**
+     * The VCS entries of all configuration rows, each (path, branch) pair once, in registry order.
+     *
+     * The row type is not modelled: only base rows and the `vcs.settings` marker row carry entries, and the other
+     * rows have none, so taking every row is enough and an unexpected row cannot fail the decode.
+     */
+    fun vcsEntries(): List<VcsEntry> = configurations.flatMap { it.vcsEntries }.distinct()
+
     /** The profile or component template the component was created from, or null if it has none. */
     fun toOrigin(): Origin? =
         when (origin?.type) {

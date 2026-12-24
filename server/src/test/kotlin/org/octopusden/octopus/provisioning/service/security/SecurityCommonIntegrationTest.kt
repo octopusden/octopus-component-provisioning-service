@@ -77,7 +77,9 @@ class SecurityCommonIntegrationTest {
     @Test
     fun authenticatedPostWithoutCsrfReachesTheController() {
         val response = send("POST", "/rest/api/1/components/x/provisioning")
-        assertEquals(501, response.statusCode(), response.body())
+        // the stub user holds no provisioning role, so the answer is our own 403 problem, not a CSRF rejection
+        assertEquals(403, response.statusCode(), response.body())
+        assertTrue(response.body().contains("\"errorCode\":\"FORBIDDEN\""), response.body())
     }
 
     @Test

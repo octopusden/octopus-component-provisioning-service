@@ -11,6 +11,9 @@ import org.octopusden.octopus.provisioning.common.dto.configuration.Origin
 import org.octopusden.octopus.provisioning.common.dto.configuration.ProvisioningConfiguration
 import org.octopusden.octopus.provisioning.common.dto.configuration.RepositoryEntry
 import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateRef
+import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateSpec
+import org.octopusden.octopus.provisioning.common.dto.configuration.TemplateValue
+import org.octopusden.octopus.provisioning.service.model.ProvisioningMarker
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
@@ -28,6 +31,7 @@ class ComponentProvisioningPropertiesTest {
 
     private val profile = Origin(profile = "p")
     private val template = Origin(componentTemplate = "t")
+    private val spec = TemplateSpec("g:a:1")
 
     @Test
     fun emptyCatalogueByDefault() {
@@ -52,8 +56,12 @@ class ComponentProvisioningPropertiesTest {
                 TemplateRef(
                     byLabel =
                         mapOf(
-                            "helm" to "com.example:helm-template:1.0",
-                            "ansible" to "com.example:ansible-template:1.0",
+                            "helm" to
+                                TemplateSpec(
+                                    "com.example:helm-template:1.0",
+                                    mapOf("APP_NAME" to TemplateValue.COMPONENT_NAME, "APP_TITLE" to TemplateValue.COMPONENT_DISPLAY_NAME),
+                                ),
+                            "ansible" to TemplateSpec("com.example:ansible-template:1.0"),
                         ),
                 ),
                 solution.repositories.single().template,
@@ -97,7 +105,8 @@ class ComponentProvisioningPropertiesTest {
         id: String,
         origins: List<Origin> = emptyList(),
         repositories: List<RepositoryEntry> = emptyList(),
-    ) = ProvisioningConfiguration(id = id, version = 1, origins = origins, repositories = repositories)
+        version: Int = 1,
+    ) = ProvisioningConfiguration(id = id, version = version, origins = origins, repositories = repositories)
 
     private fun problemsOf(vararg configurations: ProvisioningConfiguration): List<String> =
         assertThrows(IllegalArgumentException::class.java) {
@@ -177,5 +186,152 @@ class ComponentProvisioningPropertiesTest {
                 configuration("b", listOf(profile, Origin())),
             )
         assertEquals(3, problems.size, problems.toString())
+    }
+
+    private fun templateProblem(
+        template: TemplateRef,
+        expectedPart: String,
+    ) = assertSingleProblem(expectedPart, configuration("a", repositories = listOf(RepositoryEntry(urlRegex = "x", template = template))))
+
+    @Test
+    fun validTemplatesAreAccepted() {
+        val parameters = mapOf("_A1" to TemplateValue.COMPONENT_ID)
+        val repositories =
+            listOf(
+                RepositoryEntry(urlRegex = "a.*", template = TemplateRef(gav = "g:a:1", parameters = parameters)),
+                RepositoryEntry(template = TemplateRef(byLabel = mapOf("l" to TemplateSpec("g:a:1", parameters)))),
+            )
+        val properties = ComponentProvisioningProperties(listOf(configuration("a", repositories = repositories)))
+        assertEquals(repositories, properties.configurations.single().repositories)
+    }
+
+    @Test
+    fun templateWithNeitherGavNorByLabelIsRefused() = templateProblem(TemplateRef(), "exactly one of gav and byLabel")
+
+    @Test
+    fun templateWithBothGavAndByLabelIsRefused() =
+        templateProblem(TemplateRef(gav = "g:a:1", byLabel = mapOf("l" to spec)), "exactly one of gav and byLabel")
+
+    @Test
+    fun emptyByLabelIsRefused() = templateProblem(TemplateRef(byLabel = emptyMap()), "byLabel is empty")
+
+    @Test
+    fun parametersWithByLabelAreRefused() =
+        templateProblem(
+            TemplateRef(parameters = mapOf("A" to TemplateValue.COMPONENT_ID), byLabel = mapOf("l" to spec)),
+            "belong to each byLabel entry",
+        )
+
+    @Test
+    fun malformedFixedGavIsRefused() {
+        listOf("g:a", "g:a:1:2", "g::1", ":a:1", "g:a: 1", "plain").forEach {
+            templateProblem(TemplateRef(gav = it), "gav '$it'")
+        }
+    }
+
+    @Test
+    fun malformedByLabelGavIsRefused() =
+        templateProblem(TemplateRef(byLabel = mapOf("helm" to TemplateSpec("g:a"))), "label 'helm': gav 'g:a'")
+
+    @Test
+    fun invalidPlaceholderNameIsRefused() {
+        listOf("1A", "A-B", "A B", "").forEach {
+            templateProblem(TemplateRef(gav = "g:a:1", parameters = mapOf(it to TemplateValue.COMPONENT_ID)), "placeholder name '$it'")
+        }
+        templateProblem(
+            TemplateRef(byLabel = mapOf("l" to TemplateSpec("g:a:1", mapOf("A-B" to TemplateValue.COMPONENT_ID)))),
+            "label 'l': placeholder name 'A-B'",
+        )
+    }
+
+    @Test
+    fun templateProblemNamesConfigurationAndEntry() = templateProblem(TemplateRef(), "Configuration 'a': repository entry x")
+
+    @Test
+    fun templateBindsFromPlainStringAndBlockForms() {
+        runner.withPropertyValues("spring.config.location=classpath:/template-forms.yaml").run { context ->
+            val (plain, block, byLabel) = context
+                .getBean(ComponentProvisioningProperties::class.java)
+                .configurations
+                .single()
+                .repositories
+            assertEquals(TemplateRef(gav = "g:plain:1"), plain.template)
+            assertEquals(
+                TemplateRef(gav = "g:block:1", parameters = mapOf("NAME" to TemplateValue.COMPONENT_NAME)),
+                block.template,
+            )
+            assertEquals(
+                TemplateRef(
+                    byLabel =
+                        mapOf(
+                            "a" to TemplateSpec("g:a:1"),
+                            "b" to TemplateSpec("g:b:1", mapOf("ID" to TemplateValue.COMPONENT_ID)),
+                        ),
+                ),
+                byLabel.template,
+            )
+        }
+    }
+
+    @Test
+    fun unknownFromValueFailsToLoad() {
+        runner.withPropertyValues("spring.config.location=classpath:/template-unknown-from.yaml").run { context ->
+            val failure = context.startupFailure!!
+            val messages = generateSequence(failure) { it.cause }.mapNotNull { it.message }.joinToString("\n")
+            assertTrue(messages.contains("componentTitle"), messages)
+        }
+    }
+
+    /** A configuration whose longest marker, with the template built from a GAV, is [length] characters long. */
+    private fun configurationWithMarkerLength(
+        length: Int,
+        template: (String) -> TemplateRef,
+    ): ProvisioningConfiguration {
+        val shortest = ProvisioningMarker("0".repeat(36), "a", 1, "g:a:1", "0".repeat(ProvisioningMarker.HASH_LENGTH)).format().length
+        val gav = "g:a:1" + "1".repeat(length - shortest)
+        return configuration("a", repositories = listOf(RepositoryEntry(template = template(gav))))
+    }
+
+    @Test
+    fun markerOfExactlyTheLimitIsAccepted() {
+        val configuration = configurationWithMarkerLength(ProvisioningMarker.MAX_LENGTH) { TemplateRef(gav = it) }
+        assertEquals(1, ComponentProvisioningProperties(listOf(configuration)).configurations.size)
+    }
+
+    @Test
+    fun markerOneCharacterOverTheLimitIsRefused() {
+        val configuration = configurationWithMarkerLength(ProvisioningMarker.MAX_LENGTH + 1) { TemplateRef(gav = it) }
+        assertSingleProblem("Configuration 'a': the longest marker is ${ProvisioningMarker.MAX_LENGTH + 1} characters", configuration)
+    }
+
+    @Test
+    fun longGavUnderByLabelIsCounted() {
+        val configuration =
+            configurationWithMarkerLength(ProvisioningMarker.MAX_LENGTH + 1) {
+                TemplateRef(byLabel = mapOf("short" to spec, "long" to TemplateSpec(it)))
+            }
+        assertSingleProblem("the limit is ${ProvisioningMarker.MAX_LENGTH}", configuration)
+    }
+
+    @Test
+    fun versionZeroAndNormalIdAreAccepted() {
+        val properties = ComponentProvisioningProperties(listOf(configuration("regular-1", version = 0)))
+        assertEquals(1, properties.configurations.size)
+    }
+
+    @Test
+    fun blankIdIsRefused() = assertSingleProblem("Configuration '': id must not be blank", configuration(""))
+
+    @Test
+    fun idWithSpaceIsRefused() =
+        assertSingleProblem("Configuration 'a b': id must not be blank or contain whitespace", configuration("a b"))
+
+    @Test
+    fun negativeVersionIsRefused() = assertSingleProblem("Configuration 'a': version must be 0 or more", configuration("a", version = -1))
+
+    @Test
+    fun longIdWithoutRepositoryEntriesIsRefused() {
+        val id = "a".repeat(ProvisioningMarker.MAX_LENGTH)
+        assertSingleProblem("Configuration '$id': the longest marker is", configuration(id))
     }
 }
