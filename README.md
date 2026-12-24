@@ -25,8 +25,8 @@ Endpoints:
 - `POST /rest/api/1/components/{id}/provisioning` provisions the component, or continues after a failure; it is
   safe to repeat. It authorises the caller, selects the configuration, checks that no fixed field is given a
   different value (and, while the build chain step is enabled, that every open build chain field is given, a blank
-  string not counting as given and a minor version limited to letters, digits and dots, and that the build chain parent project in effect, the fixed one or else the requested
-  one, is allowed), that every repository in the request is one of the component's, and reads every repository.
+  string not counting as given and a minor version limited to letters, digits and dots), that every repository in
+  the request is one of the component's, and reads every repository.
   While `component-provisioning.build-chain.enabled` is true it also reads the build chain, with the values in effect,
   and first checks with vcs-facade that every repository chosen as `useExisting` exists, whatever its description or
   content: one that does not answers 422 naming its URL, and one that cannot be read answers 502, so a chain is never
@@ -79,7 +79,6 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `technical-account.username`, `technical-account.password` | The technical account (from Vault) for vcs-facade and teamcity-automation-service, sent as HTTP Basic auth through the gateway. The gateway splits the credentials at the first `:`, so the password must not contain a colon. Used for vcs-facade from the repository step on, and for the teamcity-automation-service client |
 | `octopus-security.roles` | Role to permission map; by default `ROLE_COMPONENTS_REGISTRY_EDITOR` and `ROLE_COMPONENTS_REGISTRY_TEMPLATE_CREATOR` map to `PROVISION_COMPONENTS`; it must not be empty |
 | `component-provisioning.configurations` | The catalogue: a list of provisioning configurations |
-| `component-provisioning.allowed-targets.build-chain-parent-projects` | The build server projects a build chain may be created under (compared exactly, including case; it lists these projects only and, unlike teamcity-automation-service's own allow-list, does not include the projects below them); empty allows nothing. Checked only while `component-provisioning.build-chain.enabled` is true |
 | `component-provisioning.build-chain.enabled` | Turns the build chain step on; default `false`. While false, provisioning creates repositories only and the status reports the build chain as `not-started` without calling teamcity-automation-service. While true, provisioning also creates the build chain after the repositories and the status reads the build chain state |
 | `components-registry.url` | Base URL of the components registry (required: startup fails without it); used for the component detail call, made with the caller's token |
 | `vcs-facade.url` | Base URL of vcs-facade (required: startup fails without it) |
@@ -87,8 +86,6 @@ The service reads its settings from Spring Cloud Config (token in `VAULT_TOKEN`)
 | `artifactory.token` | The token (from Vault) the service authenticates to Artifactory with |
 | `artifactory.repository` | The Artifactory repository that holds the template zips |
 | `teamcity-automation-service.url` | Base URL of the build chain automation service, the gateway route (required: startup fails without it) |
-
-The allowed parent projects list defaults to empty, so with the build chain step enabled provisioning is refused until it is configured.
 
 The catalogue is validated at startup; an invalid one stops the application with a message listing every problem. A catalogue entry looks like this:
 
@@ -216,6 +213,10 @@ status before treating it as failed. It can show `not-started` until the TeamCit
 the chain is incomplete, then `done`. Repeating the request too early, with the same `minorVersion`, cannot create a
 second chain, as both creates use the same project id, but one of the two may answer 409. If the other open fields
 differ between the two requests, the chain may get the values of either.
+
+A parent project that teamcity-automation-service refuses (one outside its own list, misspelled or in the wrong letter
+case) is only found when the chain is created. The repositories exist by then, and the answer is 502 with its message.
+Repeating the request with the right id creates the chain.
 
 The catalogue is refused at startup if the longest marker it can produce (the longest `gav`, including those under
 `byLabel`) does not fit in 255 characters.

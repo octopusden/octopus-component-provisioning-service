@@ -63,18 +63,11 @@ class ProvisioningServiceTest {
     private val chainRequest = ProvisioningRequest(buildChain = openFields)
     private val effectiveChain = configuration.buildChain.filledFrom(openFields)
     private var authorizerFails = false
-    private var parentRefused = false
-    private var authorizedParent: String? = null
     private var served = component
 
     private val authorizer =
         mock(ProvisioningAuthorizer::class.java) { invocation ->
             if (authorizerFails) throw forbidden
-            if (invocation.method.name == "authorizeBuildChainParent") {
-                if (parentRefused) throw forbidden
-                authorizedParent = invocation.arguments[0] as String
-                return@mock null
-            }
             served
         }
     private val registry = mock(ComponentsRegistryClient::class.java)
@@ -159,29 +152,13 @@ class ProvisioningServiceTest {
     }
 
     @Test
-    fun withTheBuildChainEnabledTheFixedParentProjectIsAuthorisedEvenWhenTheRequestGivesNone() {
-        val asked = ProvisioningRequest(buildChain = openFields)
-        plan(asked = asked)
-        chainIs(ProvisioningState.DONE)
-        serviceWith(enabled = true).provision("id-1", "token", asked)
-        assertEquals("Root", authorizedParent)
-    }
-
-    @Test
-    fun aRefusedParentProjectIsForbiddenBeforeAnythingIsPreparedWrittenOrCreated() {
-        parentRefused = true
-        assertProblem(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN) { serviceWith(enabled = true).provision("id-1", "token", chainRequest) }
-        verifyNoInteractions(targets, inspector, buildChainInspector, provisioner, buildChainProvisioner)
-    }
-
-    @Test
     fun withTheBuildChainEnabledAnOpenParentProjectIsTheRequestedOne() {
         val asked = ProvisioningRequest(configurationId = "chosen", buildChain = openFields.copy(parentProjectId = "Requested"))
         served = component.copy(origin = null)
         `when`(targets.of(served, selectable, asked)).thenReturn(emptyList())
         `when`(buildChainInspector.inspect(served, selectable, "Requested", "1.0")).thenReturn(BuildChainInspection(ProvisioningState.DONE))
-        serviceWith(enabled = true).provision("id-1", "token", asked)
-        assertEquals("Requested", authorizedParent)
+        val status = serviceWith(enabled = true).provision("id-1", "token", asked)
+        assertEquals(BuildChainStatus(ProvisioningState.DONE), status.buildChain)
     }
 
     @Test
@@ -190,16 +167,6 @@ class ProvisioningServiceTest {
             serviceWith(enabled = true).provision("id-1", "token", request)
         }
         verifyNoInteractions(targets, inspector, provisioner)
-    }
-
-    @Test
-    fun withTheBuildChainDisabledTheParentProjectIsNeverAuthorised() {
-        val asked = ProvisioningRequest(buildChain = BuildChainRequest(parentProjectId = "Root"))
-        plan(asked = asked)
-        service.provision("id-1", "token", asked)
-        plan()
-        service.provision("id-1", "token", request)
-        assertEquals(0, calls(authorizer, "authorizeBuildChainParent").size)
     }
 
     private fun enabledService() = serviceWith(enabled = true)
