@@ -52,6 +52,13 @@ class ComponentProvisioningPropertiesTest {
     }
 
     @Test
+    fun aLeftoverAllowedTargetsPropertyDoesNotStopStartup() {
+        runner.withPropertyValues("component-provisioning.allowed-targets.build-chain-parent-projects[0]=Root").run { context ->
+            assertNull(context.startupFailure)
+        }
+    }
+
+    @Test
     fun buildChainEnabledBinds() {
         runner.withPropertyValues("component-provisioning.build-chain.enabled=true").run { context ->
             assertTrue(context.getBean(ComponentProvisioningProperties::class.java).buildChain.enabled)

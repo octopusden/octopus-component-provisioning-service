@@ -73,7 +73,9 @@ class ProvisioningController(
     )
     @ApiResponse(
         responseCode = "502",
-        description = "A template zip is missing or unreadable, or vcs-facade or teamcity-automation-service failed",
+        description = "A template zip is missing or unreadable, or vcs-facade or teamcity-automation-service failed, " +
+            "including a build chain parent project that teamcity-automation-service refuses (found when the chain is created, " +
+            "after the repositories)",
     )
     fun provision(
         @Parameter(description = "The component's id in the components registry")
