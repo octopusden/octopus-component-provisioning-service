@@ -204,13 +204,30 @@ class ProvisioningServiceTest {
     }
 
     @Test
-    fun aRetryAfterAFailedChainCreateTouchesNoFinishedRepositoryAndCreatesTheChain() {
-        plan(urlA to inspection(ProvisioningState.DONE), urlB to inspection(ProvisioningState.EXISTING), asked = chainRequest)
-        chainIs(ProvisioningState.NOT_STARTED)
-        val failure = ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.TEAMCITY_AUTOMATION_ERROR, "down")
-        doThrow(failure).`when`(buildChainProvisioner).create(component, configuration, effectiveChain)
-        assertEquals(failure, assertThrows<ProvisioningException> { enabledService().provision("id-1", "token", chainRequest) })
-        assertNothingWritten()
+    fun aRetryWithACorrectedParentProjectTouchesNoFinishedRepositoryAndCreatesTheChain() {
+        served = component.copy(origin = null)
+        val refused = ProvisioningRequest(configurationId = "chosen", buildChain = openFields.copy(parentProjectId = "root"))
+        val corrected = ProvisioningRequest(configurationId = "chosen", buildChain = openFields.copy(parentProjectId = "Root"))
+        val missing = inspection(ProvisioningState.NOT_STARTED, marker = "ma")
+        `when`(targets.of(served, selectable, refused)).thenReturn(listOf(target(urlA)))
+        `when`(targets.of(served, selectable, corrected)).thenReturn(listOf(target(urlA)))
+        `when`(inspector.inspect(target(urlA), served, selectable)).thenReturn(missing, inspection(ProvisioningState.DONE))
+        `when`(buildChainInspector.inspect(served, selectable, "root", "1.0"))
+            .thenReturn(BuildChainInspection(ProvisioningState.NOT_STARTED))
+        `when`(buildChainInspector.inspect(served, selectable, "Root", "1.0"))
+            .thenReturn(BuildChainInspection(ProvisioningState.NOT_STARTED))
+        val failure = ProvisioningException(HttpStatus.BAD_GATEWAY, ErrorCode.TEAMCITY_AUTOMATION_ERROR, "unknown parent project")
+        val wrong = selectable.buildChain.filledFrom(refused.buildChain)
+        val right = selectable.buildChain.filledFrom(corrected.buildChain)
+        doThrow(failure).`when`(buildChainProvisioner).create(served, selectable, wrong)
+
+        assertEquals(failure, assertThrows<ProvisioningException> { enabledService().provision("id-1", "token", refused) })
+        verify(provisioner).create(target(urlA), missing, null)
+
+        val status = enabledService().provision("id-1", "token", corrected)
+        assertEquals(BuildChainStatus(ProvisioningState.DONE), status.buildChain)
+        verify(buildChainProvisioner).create(served, selectable, right)
+        assertEquals(1, calls(provisioner, "create").size)
     }
 
     @Test

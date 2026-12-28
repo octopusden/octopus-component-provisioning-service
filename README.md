@@ -214,9 +214,11 @@ the chain is incomplete, then `done`. Repeating the request too early, with the 
 second chain, as both creates use the same project id, but one of the two may answer 409. If the other open fields
 differ between the two requests, the chain may get the values of either.
 
-A parent project that teamcity-automation-service refuses (one outside its own list, misspelled or in the wrong letter
-case) is only found when the chain is created. The repositories exist by then, and the answer is 502 with its message.
-Repeating the request with the right id creates the chain.
+A parent project id that is well-formed (letters, digits and `_`) but outside teamcity-automation-service's own list,
+misspelled or in the wrong letter case, is only found when the chain is created. The repositories exist by then, and the
+answer is 502 with its message. An id with any other character is already refused when the chain is read, also with
+502, before anything is created. Repeating the request with the right id creates the chain. When the configuration
+fixes the parent project, the catalogue has to be corrected first, because a different id in the request is a 422.
 
 The catalogue is refused at startup if the longest marker it can produce (the longest `gav`, including those under
 `byLabel`) does not fit in 255 characters.
